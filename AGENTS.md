@@ -8,6 +8,33 @@ Unless explicitly stated otherwise, adapters and the presentation layer are kept
 
 High-level services must be covered by tests: one positive test for each supported behavior and negative tests for all expected failure cases.
 
+### Project structure
+
+The repository is primarily the product project. Agent assets support development of the project, but they are not part of the application itself.
+
+- `.agents/` contains agent tooling and development-time configuration only. It is not part of the application architecture.
+- `.scratch/` is the working area for local specs, issues, and temporary planning artifacts.
+- `src/` contains application code only.
+- `tests/` contains automated tests only.
+
+Application code under `src/` is organized by layer:
+
+- `src/app/` for application assembly, configuration, and wiring
+- `src/domain/` for the domain model
+- `src/application/` for use cases and application ports/interfaces
+- `src/adapters/` for implementations of application ports
+- `src/presentation/` for UI and presentation concerns
+
+Do not introduce `shared/` or `common/` directories by default. Add cross-cutting structure only after repetition proves it is necessary.
+
+Inside `src/domain/` and `src/application/`, start simple. Introduce subdirectories for subject areas only when the codebase has grown enough that the areas are stable and worth separating.
+
+Tests are organized separately from source code:
+
+- `tests/unit/domain/` for unit tests of the domain layer
+- `tests/unit/application/` for unit tests of the application layer
+- `tests/integration/` for integration tests against real infrastructure, including a real database when relevant
+
 ### Issue tracker
 
 Issues and specs are tracked as local markdown files under `.scratch/`. See `docs/agents/issue-tracker.md`.
