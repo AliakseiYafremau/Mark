@@ -1,32 +1,44 @@
 # Personal Assistant Memory
 
-This context models a chat-centered personal assistant that uses shared user notes during conversation and can initiate reminder-driven chats. The system exists to keep the assistant useful across conversations without turning the product into a generic note database.
+This context models a chat-centered personal assistant that uses user Notes during conversation and can initiate reminder-driven chats. The system exists to keep the assistant useful across conversations without turning the product into a generic note database.
 
 ## Language
 
 **Assistant**:
-The conversational agent the user chats with. The Assistant sees the current chat history and the user's shared notes, and acts through typed tools.
+The conversational agent the user chats with. The Assistant sees the current chat history and the user's Notes, and acts through typed tools.
 _Avoid_: Bot, model, LLM
 
 **Chat**:
 A conversation thread with its own message history. A user may have many Chats, and the Assistant only sees the history of the current Chat.
 _Avoid_: Session, channel, dialog
 
+**Chat Origin**:
+The reason a Chat was started. A Chat Origin is either a user-started conversation or a reminder-started conversation.
+_Avoid_: Trigger, source, type
+
+**Message**:
+A single entry in a Chat history. A Message has a speaker role and a message kind that tells whether it is plain text, a confirmation step, or a system event shown in the conversation.
+_Avoid_: Event, payload, record
+
 **Note**:
-A user memory entry stored in the shared note space. A Note may be plain reference material or may carry a reminder time.
+A basic memory object stored in the note collection and visible across chats. A Note may be plain reference material or may carry a Reminder Time.
 _Avoid_: Memory entry, item, record
 
-**Reminder**:
-A Note whose reminder time is set. A Reminder is not a separate entity from a Note.
-_Avoid_: Alarm, task
+**Note Source**:
+The origin of a Note. A Note Source tells whether the Note was created by the user or by the Assistant.
+_Avoid_: Author, owner, origin
 
-**Shared Notes**:
-The note collection visible across chats. The Assistant combines Shared Notes with the current Chat history when answering.
-_Avoid_: Knowledge base, vault, storage
+**Reminder**:
+A Note whose Reminder Time is set. A Reminder is not a separate entity from a Note.
+_Avoid_: Alarm, task
 
 **Reminder Time**:
 The time attached to a Note that makes it a Reminder. A zero or empty reminder time means the Note is not due as a Reminder.
 _Avoid_: Schedule, trigger
+
+**Reminder State**:
+The lifecycle marker for a Reminder. In V1 a Reminder State is either active or done.
+_Avoid_: Status, phase, mode
 
 **Tool Bus**:
 The internal typed tool surface the Assistant uses to search notes, create notes, create reminders, and close reminders.

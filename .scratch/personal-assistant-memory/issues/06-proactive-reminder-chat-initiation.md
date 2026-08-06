@@ -1,11 +1,11 @@
-# 06 — Proactive reminder chat initiation
+# 06 — Reminder-Origin Chat Delivery
 
-**What to build:** when a reminder becomes due, the assistant initiates a new in-app chat with the reminder and closes the reminder after it fires.
+**What to build:** when a Reminder becomes due, `ReminderService` starts a new reminder-origin Chat, posts the first Assistant reminder message there, and closes the Reminder after it fires.
 
-**Blocked by:** 05 — Structured one-time reminders
+**Blocked by:** 05 — Reminder Notes with Structured Time
 
 **Status:** ready-for-agent
 
-- [ ] A due reminder causes the assistant to start a new chat inside the app.
-- [ ] The reminder content is visible as a proactive assistant message.
-- [ ] After firing, the reminder is transitioned to a closed state.
+- [ ] A due Reminder causes a new reminder-origin Chat to start inside the app.
+- [ ] The reminder content is visible as the first Assistant message in that Chat.
+- [ ] After firing, the Reminder is transitioned to the done state.

@@ -1,11 +1,14 @@
-# 03 — Assistant-visible memory save in chat
+# 03 — Assistant Note Actions in Chat
 
-**What to build:** during a conversation, the assistant can save useful memory, ask for confirmation when uncertain, and always explicitly show in chat what it saved.
+**What to build:** during a Chat, the Assistant can create or update a Note, explicitly show the action in the conversation, ask for confirmation when a save is uncertain, and require confirmation before deleting a Note.
 
-**Blocked by:** 01 — Foundation for chat, memory, and settings
+**Blocked by:** 01 — Foundation for Chat, Notes, and Settings
 
 **Status:** ready-for-agent
 
-- [ ] The assistant can create memory entries from chat interaction.
-- [ ] When save confidence is low, the assistant asks before saving.
-- [ ] Every successful save is surfaced as a visible assistant action in chat.
+- [ ] The Assistant can create a Note from a Chat interaction.
+- [ ] The Assistant can update a Note from Chat when the target Note is clear.
+- [ ] When save confidence is low, the Assistant asks before saving.
+- [ ] The Assistant asks for clarification when several Notes match an update or delete request.
+- [ ] Every successful create or update is surfaced as a visible Assistant action in Chat.
+- [ ] The Assistant requires confirmation before deleting a Note from Chat.

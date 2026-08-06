@@ -1,11 +1,11 @@
-# 04 — Contextual recall in assistant answers
+# 04 — Contextual Note Recall in Chat Answers
 
-**What to build:** the assistant uses saved memory in chat answers, usually silently, but explicitly highlights important constraints, plans, and reminders when they materially affect the reply.
+**What to build:** the Assistant uses relevant Notes in Chat answers, usually silently, but explicitly highlights important constraints, plans, and reminders when they materially affect the reply.
 
-**Blocked by:** 02 — Manual memory entry and memory list editing, 03 — Assistant-visible memory save in chat
+**Blocked by:** 02 — Manual Note CRUD in Notes List, 03 — Assistant Note Actions in Chat
 
 **Status:** ready-for-agent
 
-- [ ] The assistant can retrieve relevant saved memory when answering a user message.
-- [ ] Important remembered constraints or plans are surfaced explicitly when relevant.
-- [ ] Irrelevant memory is not noisily exposed in ordinary responses.
+- [ ] The Assistant can retrieve relevant saved Notes when answering a user message.
+- [ ] Important remembered constraints, plans, or reminders are surfaced explicitly when relevant.
+- [ ] Irrelevant Notes are not noisily exposed in ordinary responses.

@@ -1,11 +1,11 @@
-# 05 — Structured one-time reminders
+# 05 — Reminder Notes with Structured Time
 
-**What to build:** the user and the assistant can create reminders as ordinary memory entries with structured reminder time, minimal state, and one-time behavior.
+**What to build:** the user and the Assistant can create Reminders as Notes with structured Reminder Time, minimal Reminder State, and one-time behavior.
 
-**Blocked by:** 02 — Manual memory entry and memory list editing, 03 — Assistant-visible memory save in chat
+**Blocked by:** 02 — Manual Note CRUD in Notes List, 03 — Assistant Note Actions in Chat
 
 **Status:** ready-for-agent
 
-- [ ] A reminder is represented as a shared memory entry with structured time.
-- [ ] Reminders can be created from user edits or assistant saves.
-- [ ] Reminder state is visible and supports the single-shot V1 lifecycle.
+- [ ] A Reminder is represented as a Note with structured Reminder Time.
+- [ ] Reminders can be created from Notes list edits or Assistant actions in Chat.
+- [ ] Reminder State is visible and supports the single-shot V1 lifecycle.

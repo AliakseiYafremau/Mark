@@ -4,116 +4,125 @@ Status: ready-for-agent
 
 ## Problem Statement
 
-The user needs a personal AI assistant for everyday life, not just a note store. A plain chat assistant forgets important context and commitments, while a plain note app cannot actively use saved knowledge during conversation or remind the user at the right time. The user needs an assistant that maintains editable memory, saves useful information from conversation, recalls that information in context, and proactively raises one-time reminders inside the app.
+The user needs a local-first personal assistant that stays useful across chats without turning into a generic note database. A plain chat assistant forgets stable facts, plans, and commitments, while a plain notes app cannot actively use stored knowledge during conversation or proactively raise reminders in the same conversational surface.
 
 ## Solution
 
-Build a `task-first` personal AI assistant with chat as the primary interface, a shared memory model for notes/facts/reminders, and a separate memory list screen. The assistant can save useful memory on its own, ask for confirmation when uncertain, explicitly tell the user what it saved, use saved memory while answering, and start a new in-app chat when a timed reminder becomes due.
+Build an assistant-first application with Chat as the main surface, Notes as shared memory across chats, and a separate Notes list and Settings screen. The Assistant can recall Notes during a Chat, save or update Notes from the conversation, ask for confirmation when a save, update, or delete action is uncertain or destructive, and start a new reminder-origin Chat when a Note with Reminder Time becomes due.
 
 ## User Stories
 
-1. As a user, I want to chat with a personal assistant, so that the product feels conversational rather than form-driven.
-2. As a user, I want the assistant to remember useful facts about me, so that I do not have to repeat stable context.
-3. As a user, I want the assistant to remember commitments and plans, so that I can rely on it not to forget important things.
-4. As a user, I want the assistant to save useful context from a conversation, so that relevant details are available later.
-5. As a user, I want the assistant to ask before saving uncertain information, so that memory does not fill with noise.
-6. As a user, I want the assistant to explicitly tell me when it saved something, so that memory behavior is transparent.
-7. As a user, I want to add my own notes into the same memory system, so that manual notes and assistant-saved facts live together.
-8. As a user, I want saved entries to be editable, so that I can correct or refine what is stored.
-9. As a user, I want assistant-generated tags on saved entries, so that the assistant can reliably retrieve them later.
-10. As a user, I want to edit those tags, so that I can correct bad indexing.
-11. As a user, I want the assistant to use memory during chat, so that answers reflect my known context.
-12. As a user, I want the assistant to mention remembered constraints when they materially affect the answer, so that I can trust why it answered that way.
-13. As a user, I want the assistant to stay quiet about memory when it is not important, so that replies are not cluttered.
-14. As a user, I want to ask what I have today, so that the assistant can recall relevant reminders.
-15. As a user, I want to ask for advice like a recipe, so that the assistant can adapt the answer to saved facts like allergies.
-16. As a user, I want reminders to be represented as ordinary memory entries with time, so that the system stays simple and unified.
-17. As a user, I want reminder time to be structured, so that reminders fire reliably.
-18. As a user, I want reminders to be one-time events, so that the first version stays predictable.
-19. As a user, I want the assistant to proactively start a new chat when a reminder is due, so that reminders feel assistant-driven.
-20. As a user, I want proactivity to be limited to timed reminders, so that the assistant does not interrupt me based on vague relevance.
-21. As a user, I want the assistant to close a reminder after it fires, so that old reminders do not stay active forever.
-22. As a user, I want to see all saved memory entries in a separate list, so that memory is inspectable outside chat.
-23. As a user, I want the memory list to show reminder state, so that I can tell what is active and what is already closed.
-24. As a user, I want to edit assistant-saved entries after the fact, so that I stay in control of my memory.
-25. As a user, I want settings for my LLM credentials and assistant behavior, so that I can configure the assistant to work for me.
-26. As a user, I want to provide my own API key, so that the app does not depend on a bundled paid service.
-27. As a user, I want the app to remain local-first, so that my stored memory lives on my device.
-28. As a user, I want day-one usefulness with a small number of entries, so that I get value immediately.
-29. As a user, I want natural-language interaction instead of browsing manually, so that recall feels easier than searching notes.
-30. As a user, I want one shared memory model instead of separate fact/note/reminder silos, so that the assistant behavior stays coherent.
+1. As a user, I want Chat to be the primary surface, so that the product feels like an assistant instead of a form-based notes app.
+2. As a user, I want Notes to be available across chats, so that I do not have to repeat stable context in every new conversation.
+3. As a user, I want the Assistant to recall relevant Notes while answering, so that replies reflect my stored context.
+4. As a user, I want the Assistant to stay quiet about recalled Notes when they are not materially relevant, so that replies do not become noisy.
+5. As a user, I want the Assistant to mention recalled constraints when they materially change the answer, so that I can trust the response.
+6. As a user, I want the Assistant to save useful facts, commitments, and context from conversation, so that important details are available later.
+7. As a user, I want the Assistant to show visible save or update actions in Chat, so that memory behavior stays transparent.
+8. As a user, I want the Assistant to ask for confirmation when a save is uncertain, so that Notes do not fill with noise.
+9. As a user, I want the Assistant to find the right Note by text or tags when I ask to change one in Chat, so that I can work naturally.
+10. As a user, I want the Assistant to ask me to clarify when several Notes match a requested change, so that the wrong Note is not modified.
+11. As a user, I want the Assistant to update a Note from Chat when my request is clear, so that I can manage memory conversationally.
+12. As a user, I want the Assistant to delete a Note from Chat only after confirmation, so that destructive actions are controlled.
+13. As a user, I want manually created Notes and assistant-created Notes to live in the same model, so that memory stays unified.
+14. As a user, I want each Note to carry its origin, so that I can tell what I created and what the Assistant created.
+15. As a user, I want Notes to support tags, so that the Assistant can retrieve them more reliably later.
+16. As a user, I want the Assistant to create or suggest tags, so that I do not have to organize everything manually.
+17. As a user, I want to edit assistant-created tags in the Notes list, so that I stay in control of my memory.
+18. As a user, I want a separate Notes list screen, so that I can inspect memory outside Chat.
+19. As a user, I want to create a Note manually from the Notes list, so that I can store information without going through Chat.
+20. As a user, I want to edit a Note manually from the Notes list, so that I can correct or refine stored information.
+21. As a user, I want to delete a Note manually from the Notes list, so that I can remove memory directly.
+22. As a user, I want reminders to be represented as Notes with Reminder Time, so that the model stays simple.
+23. As a user, I want Reminder Time to be structured, so that due reminders can be detected reliably.
+24. As a user, I want reminder state to stay minimal, so that reminder behavior remains predictable in V1.
+25. As a user, I want a reminder to become done after it fires, so that old reminders do not remain active forever.
+26. As a user, I want a due reminder to start a new Chat, so that reminders feel assistant-driven rather than mixed into an unrelated conversation.
+27. As a user, I want reminder-origin Chats to be distinguishable from normal Chats, so that the product can explain why the conversation appeared.
+28. As a user, I want the Assistant to post the first reminder message in the new reminder-origin Chat, so that the reminder arrives in the same conversational style as normal use.
+29. As a user, I want the app to persist my LLM credentials and model configuration, so that I can use my own provider setup.
+30. As a user, I want global theme and locale settings, so that the UI can support different visual themes and languages over time.
+31. As a user, I want the first version of Settings to stay small, so that setup remains clear and focused on the core assistant experience.
+32. As a user, I want the app to remain local-first, so that my Notes and settings stay on my device.
+33. As a user, I want immediate usefulness with a small number of Notes, so that I get value on day one.
 
 ## Implementation Decisions
 
-- The product is `assistant-first` and `task-first`, not `knowledge-base-first`.
-- The primary interface is chat; `memory list` and `settings` are secondary screens.
-- There is one base memory entity for user notes, assistant-saved facts, and reminders.
-- Every memory entry has required `text`.
-- Entries may have assistant-generated tags used as retrieval hints rather than as the primary user-facing organization system.
-- Tags are created by the assistant first; the user may edit them.
-- A reminder is not a separate domain object. It is a memory entry with structured reminder time.
-- Reminder time must be stored in a structured field, not inferred only from free text.
-- Reminder behavior in V1 is single-shot only.
-- After firing, a reminder is automatically closed by the assistant.
-- The reminder state model in V1 should stay minimal; `active` and `done` are sufficient unless dismissal is explicitly required by UI.
-- The assistant may auto-save `profile + commitments + useful context`.
-- If the assistant is not confident a memory is worth storing, it asks for confirmation before saving.
-- Every successful save is explicitly surfaced in chat as a visible assistant action.
-- Recall behavior is mixed: usually silent, but important constraints, plans, and reminders are surfaced explicitly when materially relevant.
-- Proactive behavior is restricted to timed reminders only.
-- Proactive behavior appears as a new chat initiated by the assistant inside the app.
-- Push delivery may be added as a transport for the proactive reminder, but the product behavior is defined by the in-app new-chat reminder, not by push itself.
-- The memory list is a projection of the same memory store used by chat and reminders; it should not fork into a separate model.
-- Settings should at minimum cover user LLM configuration and assistant controls relevant to memory/reminder behavior.
-- Seams should be introduced at the highest level possible around assistant turn handling rather than around low-level storage or UI details.
+- The product is assistant-first and chat-centered, not notes-first.
+- The primary application surfaces are `Chat`, `Notes list`, and `Settings`.
+- The base memory object is `Note`. Do not introduce a separate `Memory Entry` concept in V1.
+- A `Reminder` is a `Note` with `Reminder Time`; it is not a separate entity.
+- `Note` includes `id`, `text`, `tags`, `source`, `reminderTime`, `reminderState`, `createdAt`, and `updatedAt`.
+- `Note Source` distinguishes whether a `Note` was created by the user or by the Assistant.
+- `Reminder State` is minimal in V1: `active` or `done`.
+- `Chat` stores its message history, a `Chat Origin`, and a reference to the triggering `Note` when the Chat was created by a Reminder.
+- `Chat Origin` distinguishes user-started Chats from reminder-started Chats.
+- `Message` includes both speaker role and message kind.
+- `Message` kind is modeled explicitly so that plain text, confirmation steps, and system-visible events can appear in the Chat history without overloading plain assistant text.
+- `AssistantChatService` is the main user-driven orchestration service. It handles Chat turns, Note recall, LLM interaction, assistant-created Note changes, clarification on ambiguous matches, and confirmation flows for destructive actions.
+- `NotesService` is the application boundary for the Notes list screen. It owns manual `list`, `get`, `create`, `update`, and `delete` behavior for Notes.
+- `ReminderService` is separate from `AssistantChatService`. It handles due reminders, starts a new reminder-origin Chat, posts the initial reminder message, and closes the triggering Reminder.
+- The UI must not use repositories directly. Presentation calls application services, and repositories remain behind application ports.
+- Ports are introduced only at external boundaries in V1.
+- The external ports are `ChatRepository`, `NoteRepository`, `SettingsRepository`, `LlmGateway`, `Clock`, `IdGenerator`, and a reminder scheduling or due-reminder port.
+- Internal ports between application collaborators are intentionally deferred. The first version keeps orchestration logic inside `AssistantChatService` rather than splitting it into many internal interfaces.
+- Note lookup for chat-driven edits and deletes uses text and tags first. If multiple Notes match, the Assistant asks the user to clarify before changing anything.
+- The Assistant may update a Note from Chat when the target Note is clear.
+- The Assistant may delete a Note from Chat only after explicit confirmation.
+- Manual Note creation, editing, and deletion happen in the Notes list screen.
+- Assistant-generated tags are allowed; the user can edit those tags later in the Notes list.
+- Reminder-driven behavior is limited to creating a new Chat and posting the reminder there. Additional delivery controls are out of scope for this slice.
+- Settings in V1 cover LLM/provider configuration plus global theme and locale. Reminder delivery controls and configurable memory-behavior controls are not included in this first slice.
+- The first UI foundation includes an app shell, semantic theme tokens, localized string catalogs, a global locale switcher, and a global theme switcher.
 
 ## Testing Decisions
 
-- Good tests should verify external behavior at the assistant boundary, not implementation details like prompt wording or storage internals.
-- The highest-value seam to test is the conversation boundary:
-  - user message in
-  - assistant response out
-  - memory save side effects
-  - reminder scheduling side effects
-  - proactive reminder chat creation
-- Memory tests should verify:
-  - explicit save visibility in chat
-  - confirmation when save confidence is low
-  - correct retrieval use in later answers
-  - user edits remain reflected in later recall
-- Reminder tests should verify:
-  - structured time creation
-  - reminder fires at the due moment
-  - proactive reminder appears as a new assistant chat
-  - reminder is closed after firing
-- Memory list tests should verify:
-  - entries from both user and assistant appear in one unified list
-  - reminder status is visible
-  - edits from the list affect later assistant behavior
-- Settings tests should verify:
-  - missing or invalid API key behavior
-  - model/provider configuration is respected
-  - notification/reminder configuration affects proactive delivery behavior
-- Because this workspace is greenfield, test style should start at high-level behavior and only then add narrower module tests where the seam needs protection.
+- Good tests should verify external behavior at the highest useful seam, not internal method calls, prompt wording, or storage implementation details.
+- The highest-value seam for assistant behavior is the application boundary around `AssistantChatService`: user message in, assistant response out, and visible side effects on Chats and Notes.
+- The highest-value seam for reminder behavior is the application boundary around `ReminderService`: due reminder in, new reminder-origin Chat plus closed Reminder out.
+- `NotesService` should be tested through observable CRUD behavior for the Notes list, not repository interaction details.
+- High-value Assistant Chat tests should cover:
+  - recalling relevant Notes during a Chat;
+  - staying silent about memory when it is not materially relevant;
+  - visible save or update actions in Chat;
+  - confirmation when a save is uncertain;
+  - clarification when multiple Notes match an edit request;
+  - confirmation before deleting a Note from Chat.
+- High-value Reminder tests should cover:
+  - a Note with Reminder Time being treated as a Reminder;
+  - a due Reminder starting a new reminder-origin Chat;
+  - the initial assistant reminder message appearing in that Chat;
+  - the Reminder being marked done after firing.
+- High-value Notes list tests should cover:
+  - unified listing of user-created and assistant-created Notes;
+  - manual create, update, and delete flows;
+  - visible reminder state on Notes that carry Reminder Time;
+  - tag editing from the Notes list.
+- High-value Settings tests should cover:
+  - saving and loading LLM/provider configuration;
+  - saving and loading global theme and locale;
+  - missing or invalid LLM configuration behavior at the application boundary.
+- Because the repository is still greenfield, test design should begin with application-level behavior tests and add narrower unit tests only where a specific rule needs protection.
 
 ## Out of Scope
 
-- Photos as first-class input
-- PDF or document ingestion
-- Audio ingestion
-- Calendar integration
-- External service integrations beyond future experimentation
-- Sync across devices or services
-- General-purpose second-brain features
-- Rich long-form document editing
-- Broad proactive assistant interventions based on vague relevance
+- Separate domain models for notes, facts, and reminders
 - Repeating reminders
-- Complex taxonomy or controlled tag systems
-- Separate fact/note/reminder domain models
+- Additional reminder delivery controls
+- Push delivery channels
+- Configurable memory-behavior settings
+- Per-screen or per-chat theme settings
+- Per-screen or per-chat locale settings
+- Calendar integration
+- External service integrations beyond LLM provider configuration
+- Cross-device sync
+- Rich document editing
+- Photo, audio, PDF, or document ingestion
+- Broad proactive assistant behavior beyond due reminders
+- Complex taxonomy systems beyond simple Note tags
 
 ## Further Notes
 
-- The product promise is immediate usefulness with a small memory corpus.
-- The key UX tension is trust: the assistant must feel helpful without feeling intrusive or opaque.
-- The main product risk in V1 is noisy memory. The combination of explicit save visibility, ask-when-unsure behavior, and constrained proactivity is the chosen control.
-- The strongest simplification is the unified memory-entry model. It should be preserved unless real usage proves it inadequate.
+- The core simplification of V1 is that `Note` remains the only memory object, and Reminder behavior is modeled through `Reminder Time` and `Reminder State`.
+- The main trust controls in V1 are visible Chat actions, clarification on ambiguous Note matches, and confirmation before destructive changes.
+- The first architectural seam should stay high: orchestrate behavior through application services and keep both adapters and presentation thin.

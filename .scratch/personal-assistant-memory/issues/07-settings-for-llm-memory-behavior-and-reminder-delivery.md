@@ -1,11 +1,11 @@
-# 07 — Settings for LLM, memory behavior, and reminder delivery
+# 07 — Settings for LLM, Theme, and Locale
 
-**What to build:** the user can configure API key, provider/model, and the core memory and reminder controls needed to make assistant behavior manageable.
+**What to build:** the user can configure API key, provider/model, global theme, and global locale from Settings.
 
-**Blocked by:** 01 — Foundation for chat, memory, and settings
+**Blocked by:** 01 — Foundation for Chat, Notes, and Settings
 
 **Status:** ready-for-agent
 
 - [ ] The user can manage LLM credentials and provider/model selection.
-- [ ] The user can configure core memory behavior controls relevant to autosave and trust.
-- [ ] The user can configure reminder delivery behavior for the in-app reminder flow.
+- [ ] The user can switch the global app theme from Settings.
+- [ ] The user can switch the global app locale from Settings.

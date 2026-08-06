@@ -1,11 +1,12 @@
-# 02 — Manual memory entry and memory list editing
+# 02 — Manual Note CRUD in Notes List
 
-**What to build:** the user can manually create memory entries, see them in a unified memory list, and edit entry text and tags after saving.
+**What to build:** the user can manually create, view, edit, and delete Notes in the Notes list, including tags and reminder fields.
 
-**Blocked by:** 01 — Foundation for chat, memory, and settings
+**Blocked by:** 01 — Foundation for Chat, Notes, and Settings
 
 **Status:** ready-for-agent
 
-- [ ] The user can create a memory entry without going through assistant autosave.
-- [ ] The memory list shows user-created and assistant-created entries in one place.
-- [ ] The user can edit saved entry text and tags from the memory list.
+- [ ] The user can create a Note without going through assistant actions in Chat.
+- [ ] The Notes list shows user-created and assistant-created Notes in one place.
+- [ ] The user can edit saved Note text, tags, and reminder fields from the Notes list.
+- [ ] The user can delete a Note from the Notes list.
