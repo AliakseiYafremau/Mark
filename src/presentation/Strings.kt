@@ -1,0 +1,86 @@
+package presentation
+
+import domain.AppLocale
+
+class Strings(private val locale: AppLocale) {
+    fun text(key: String): String {
+        return values.getValue(locale).getValue(key)
+    }
+
+    companion object {
+        private val values = mapOf(
+            AppLocale.ENGLISH to mapOf(
+                "app.title" to "Personal Assistant Memory",
+                "tab.chat" to "Chat",
+                "tab.notes" to "Notes",
+                "tab.settings" to "Settings",
+                "chat.list" to "Chats",
+                "chat.new" to "New chat",
+                "chat.title" to "Title",
+                "chat.input" to "Message",
+                "chat.send" to "Send",
+                "chat.empty" to "No messages yet.",
+                "chat.status.configured" to "Assistant preview uses saved provider and model settings.",
+                "chat.status.missing" to "Assistant interactions stay local until Settings has provider, model, and API key.",
+                "notes.list" to "Saved notes",
+                "notes.new" to "New",
+                "notes.save" to "Save",
+                "notes.delete" to "Delete",
+                "notes.text" to "Text",
+                "notes.tags" to "Tags",
+                "notes.reminder" to "Reminder time (ISO-8601)",
+                "notes.source" to "Source",
+                "notes.source.user" to "User",
+                "settings.provider" to "Provider",
+                "settings.model" to "Model",
+                "settings.apiKey" to "API key",
+                "settings.theme" to "Theme",
+                "settings.locale" to "Locale",
+                "settings.save" to "Save settings",
+                "settings.theme.system" to "System",
+                "settings.theme.light" to "Light",
+                "settings.theme.dark" to "Dark",
+                "settings.locale.english" to "English",
+                "settings.locale.spanish" to "Spanish",
+                "status.saved" to "Saved.",
+                "status.invalidDate" to "Invalid reminder time. Use ISO-8601 or leave it empty.",
+            ),
+            AppLocale.SPANISH to mapOf(
+                "app.title" to "Memoria del Asistente Personal",
+                "tab.chat" to "Chat",
+                "tab.notes" to "Notas",
+                "tab.settings" to "Ajustes",
+                "chat.list" to "Chats",
+                "chat.new" to "Nuevo chat",
+                "chat.title" to "Titulo",
+                "chat.input" to "Mensaje",
+                "chat.send" to "Enviar",
+                "chat.empty" to "Todavia no hay mensajes.",
+                "chat.status.configured" to "La vista previa del asistente usa el proveedor y el modelo guardados.",
+                "chat.status.missing" to "La interaccion del asistente sigue local hasta que Ajustes tenga proveedor, modelo y clave API.",
+                "notes.list" to "Notas guardadas",
+                "notes.new" to "Nueva",
+                "notes.save" to "Guardar",
+                "notes.delete" to "Eliminar",
+                "notes.text" to "Texto",
+                "notes.tags" to "Etiquetas",
+                "notes.reminder" to "Hora del recordatorio (ISO-8601)",
+                "notes.source" to "Origen",
+                "notes.source.user" to "Usuario",
+                "settings.provider" to "Proveedor",
+                "settings.model" to "Modelo",
+                "settings.apiKey" to "Clave API",
+                "settings.theme" to "Tema",
+                "settings.locale" to "Idioma",
+                "settings.save" to "Guardar ajustes",
+                "settings.theme.system" to "Sistema",
+                "settings.theme.light" to "Claro",
+                "settings.theme.dark" to "Oscuro",
+                "settings.locale.english" to "Ingles",
+                "settings.locale.spanish" to "Espanol",
+                "status.saved" to "Guardado.",
+                "status.invalidDate" to "Hora del recordatorio no valida. Usa ISO-8601 o dejala vacia.",
+            ),
+        )
+    }
+}

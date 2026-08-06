@@ -1,0 +1,237 @@
+package tests.unit.application
+
+import application.AssistantChatService
+import application.ChatRepository
+import application.Clock
+import application.IdGenerator
+import application.LlmGateway
+import application.NoteRepository
+import application.NotesService
+import application.SettingsRepository
+import application.SettingsService
+import domain.AppLocale
+import domain.AppSettings
+import domain.AppTheme
+import domain.Chat
+import domain.LlmConfiguration
+import domain.MessageKind
+import domain.Note
+import domain.NoteSource
+import domain.ReminderState
+import domain.SpeakerRole
+import java.time.Instant
+
+fun runApplicationServiceTests() {
+    notesCrudPersistsAndUpdatesReminderState()
+    notesServiceRejectsBlankText()
+    domainFactoriesNormalizeAndEncapsulateBehavior()
+    chatServiceSupportsMultipleChatsAndSelection()
+    chatServiceCreatesChatAndPostsConfiguredReply()
+    chatServiceFallsBackToSystemMessageWithoutConfiguration()
+    settingsServiceRoundTripsThemeLocaleAndLlmConfig()
+}
+
+private fun notesCrudPersistsAndUpdatesReminderState() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:00:00Z"))
+    val notesService = NotesService(noteRepository, clock, SequenceIdGenerator())
+
+    val created = notesService.createNote(
+        text = "Book dentist appointment",
+        tags = listOf("health", "health", "admin"),
+        reminderTime = Instant.parse("2026-08-10T08:30:00Z"),
+    )
+    check(created.tags == listOf("health", "admin"))
+    check(notesService.listNotes().size == 1)
+
+    val updated = notesService.updateNote(
+        noteId = created.id,
+        text = "Book annual dentist appointment",
+        tags = listOf("health"),
+        reminderTime = null,
+    )
+    check(updated.text.contains("annual"))
+    check(updated.reminderTime == null)
+    check(updated.id == created.id)
+
+    notesService.deleteNote(created.id)
+    check(notesService.listNotes().isEmpty())
+}
+
+private fun notesServiceRejectsBlankText() {
+    val notesService = NotesService(InMemoryNoteRepository(), FixedClock(Instant.EPOCH), SequenceIdGenerator())
+    var failed = false
+    try {
+        notesService.createNote("   ", emptyList(), null)
+    } catch (_: IllegalArgumentException) {
+        failed = true
+    }
+    check(failed)
+}
+
+private fun domainFactoriesNormalizeAndEncapsulateBehavior() {
+    val now = Instant.parse("2026-08-06T09:03:00Z")
+    val created = Note.createUserNote(
+        id = "note-1",
+        text = "  Dentist appointment  ",
+        tags = listOf(" health ", "", "health", "admin"),
+        reminderTime = Instant.parse("2026-08-10T08:30:00Z"),
+        now = now,
+    )
+    check(created.text == "Dentist appointment")
+    check(created.tags == listOf("health", "admin"))
+    check(created.source == NoteSource.USER)
+    check(created.reminderState == ReminderState.ACTIVE)
+
+    created.edit(
+        text = "  Annual dentist appointment ",
+        tags = listOf("admin", "admin"),
+        reminderTime = null,
+        now = now.plusSeconds(60),
+    )
+    check(created.text == "Annual dentist appointment")
+    check(created.tags == listOf("admin"))
+    check(created.reminderState == ReminderState.DONE)
+
+    val chat = Chat.createUserStartedChat(id = "chat-1", title = "Chat 1", now = now)
+    chat.addMessage(domain.Message.userPlainText("msg-1", " hello ", now))
+    check(chat.messages.single().text == "hello")
+}
+
+private fun chatServiceSupportsMultipleChatsAndSelection() {
+    val chatRepository = InMemoryChatRepository()
+    val settingsRepository = InMemorySettingsRepository(AppSettings.defaults())
+    val chatService = AssistantChatService(
+        chatRepository = chatRepository,
+        settingsRepository = settingsRepository,
+        llmGateway = PreviewGateway(),
+        clock = FixedClock(Instant.parse("2026-08-06T09:04:00Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val firstChat = chatService.listChats().single()
+    val secondChat = chatService.createChat("Planning")
+    check(firstChat.id != secondChat.id)
+    check(chatService.listChats().size == 2)
+
+    chatService.sendMessage(secondChat.id, "hello")
+    check(chatService.loadChat(secondChat.id).messages.size == 2)
+    check(chatService.loadChat(firstChat.id).messages.isEmpty())
+}
+
+private fun chatServiceCreatesChatAndPostsConfiguredReply() {
+    val chatRepository = InMemoryChatRepository()
+    val settingsRepository = InMemorySettingsRepository(
+        AppSettings.create(
+            llmConfiguration = LlmConfiguration.create("OpenAI", "gpt-test", "secret"),
+            theme = AppTheme.DARK,
+            locale = AppLocale.ENGLISH,
+        ),
+    )
+    val chatService = AssistantChatService(
+        chatRepository = chatRepository,
+        settingsRepository = settingsRepository,
+        llmGateway = PreviewGateway(),
+        clock = FixedClock(Instant.parse("2026-08-06T09:05:00Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val chat = chatService.listChats().single()
+    val result = chatService.sendMessage(chat.id, "Remember my lunch tomorrow")
+    check(result.chat.messages.size == 2)
+    check(result.assistantMessage.role == SpeakerRole.ASSISTANT)
+    check(result.assistantMessage.kind == MessageKind.PLAIN_TEXT)
+    check(result.assistantMessage.text.contains("OpenAI/gpt-test"))
+    check(chatRepository.list().single().messages.size == 2)
+}
+
+private fun chatServiceFallsBackToSystemMessageWithoutConfiguration() {
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = InMemorySettingsRepository(AppSettings.defaults()),
+        llmGateway = PreviewGateway(),
+        clock = FixedClock(Instant.parse("2026-08-06T09:10:00Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val chat = chatService.listChats().single()
+    val result = chatService.sendMessage(chat.id, "Hello")
+    check(result.assistantMessage.role == SpeakerRole.SYSTEM)
+    check(result.assistantMessage.kind == MessageKind.SYSTEM_EVENT)
+    check(result.assistantMessage.text.contains("Settings"))
+}
+
+private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
+    val repository = InMemorySettingsRepository(AppSettings.defaults())
+    val service = SettingsService(repository)
+
+    val saved = service.save(
+        provider = "Anthropic",
+        model = "claude-test",
+        apiKey = "key",
+        theme = AppTheme.LIGHT,
+        locale = AppLocale.SPANISH,
+    )
+
+    check(saved.theme == AppTheme.LIGHT)
+    check(saved.locale == AppLocale.SPANISH)
+    check(service.load().llmConfiguration.provider == "Anthropic")
+}
+
+private class InMemoryChatRepository : ChatRepository {
+    private val chats = linkedMapOf<String, Chat>()
+
+    override fun list(): List<Chat> {
+        return chats.values.toList()
+    }
+
+    override fun save(chat: Chat) {
+        chats[chat.id] = chat
+    }
+}
+
+private class InMemoryNoteRepository : NoteRepository {
+    private val notes = linkedMapOf<String, Note>()
+
+    override fun list(): List<Note> {
+        return notes.values.toList()
+    }
+
+    override fun save(note: Note) {
+        notes[note.id] = note
+    }
+
+    override fun delete(noteId: String) {
+        notes.remove(noteId)
+    }
+}
+
+private class InMemorySettingsRepository(private var settings: AppSettings) : SettingsRepository {
+    override fun load(): AppSettings {
+        return settings
+    }
+
+    override fun save(settings: AppSettings) {
+        this.settings = settings
+    }
+}
+
+private class FixedClock(private val instant: Instant) : Clock {
+    override fun now(): Instant {
+        return instant
+    }
+}
+
+private class SequenceIdGenerator : IdGenerator {
+    private var next = 1
+
+    override fun newId(): String {
+        return "id-${next++}"
+    }
+}
+
+private class PreviewGateway : LlmGateway {
+    override fun respond(configuration: LlmConfiguration, conversation: Chat, userMessage: String): String {
+        return "[${configuration.provider}/${configuration.model}] $userMessage"
+    }
+}
