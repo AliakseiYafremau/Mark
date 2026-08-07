@@ -10,6 +10,7 @@ class AssistantChatService(
     private val chatRepository: ChatRepository,
     private val settingsRepository: SettingsRepository,
     private val llmGateway: LlmGateway,
+    private val toolBus: AssistantToolBus,
     private val clock: Clock,
     private val idGenerator: IdGenerator,
 ) {
@@ -56,27 +57,54 @@ class AssistantChatService(
     }
 
     private fun createAssistantMessage(settings: AppSettings, conversation: Chat, userMessage: String): Message {
-        val now = clock.now()
         val configuration = settings.llmConfiguration
-        val text = if (configuration.isComplete()) {
-            llmGateway.respond(configuration, conversation, userMessage)
-        } else {
-            "Save provider, model, and API key in Settings before assistant interactions."
+        if (!configuration.isComplete()) {
+            return Message.systemEvent(
+                id = idGenerator.newId(),
+                text = "Save provider, model, and API key in Settings before assistant interactions.",
+                createdAt = clock.now(),
+            )
         }
 
-        return if (configuration.isComplete()) {
-            Message.assistantPlainText(
-                id = idGenerator.newId(),
-                text = text,
-                createdAt = now,
-            )
-        } else {
-            Message.systemEvent(
-                id = idGenerator.newId(),
-                text = text,
-                createdAt = now,
-            )
+        val toolResults = mutableListOf<ToolResult>()
+        repeat(MAX_TOOL_CALLS) {
+            when (
+                val outcome = llmGateway.respond(
+                    LlmRequest(
+                        configuration = configuration,
+                        conversation = conversation,
+                        latestUserMessage = userMessage,
+                        availableTools = toolBus.availableTools(),
+                        toolResults = toolResults.toList(),
+                    ),
+                )
+            ) {
+                is AssistantReply -> {
+                    return Message.assistantPlainText(
+                        id = idGenerator.newId(),
+                        text = outcome.text,
+                        createdAt = clock.now(),
+                    )
+                }
+                is ToolCallRequest -> {
+                    val result = toolBus.execute(outcome)
+                    toolResults += result
+                    conversation.addMessage(
+                        Message.systemEvent(
+                            id = idGenerator.newId(),
+                            text = result.summary,
+                            createdAt = clock.now(),
+                        ),
+                    )
+                }
+            }
         }
+
+        return Message.systemEvent(
+            id = idGenerator.newId(),
+            text = "Assistant reached the tool call limit for this turn.",
+            createdAt = clock.now(),
+        )
     }
 
     private fun nextChatTitle(existingChats: List<Chat>, baseTitle: String): String {
@@ -86,6 +114,8 @@ class AssistantChatService(
         return if (sameBaseTitleCount == 0) baseTitle else "$baseTitle (${sameBaseTitleCount + 1})"
     }
 }
+
+private const val MAX_TOOL_CALLS = 3
 
 data class ChatTurnResult(
     val chat: Chat,

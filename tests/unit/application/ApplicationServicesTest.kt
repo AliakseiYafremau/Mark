@@ -1,14 +1,18 @@
 package tests.unit.application
 
 import application.AssistantChatService
+import application.AssistantReply
+import application.AssistantToolBus
 import application.ChatRepository
 import application.Clock
 import application.IdGenerator
 import application.LlmGateway
+import application.LlmRequest
 import application.NoteRepository
 import application.NotesService
 import application.SettingsRepository
 import application.SettingsService
+import application.ToolCallRequest
 import domain.AppLocale
 import domain.AppSettings
 import domain.AppTheme
@@ -30,6 +34,7 @@ fun runApplicationServiceTests() {
     chatServiceCreatesDistinctTitlesWithinSameMinute()
     chatServiceCreatesChatAndPostsConfiguredReply()
     chatServiceFallsBackToSystemMessageWithoutConfiguration()
+    chatServiceExecutesToolCallAndSavesAssistantNote()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
 }
 
@@ -151,6 +156,7 @@ private fun chatServiceSupportsMultipleChatsAndSelection() {
         chatRepository = chatRepository,
         settingsRepository = settingsRepository,
         llmGateway = PreviewGateway(),
+        toolBus = AssistantToolBus(InMemoryNoteRepository(), FixedClock(Instant.parse("2026-08-06T09:04:00Z")), SequenceIdGenerator()),
         clock = FixedClock(Instant.parse("2026-08-06T09:04:00Z")),
         idGenerator = SequenceIdGenerator(),
     )
@@ -172,6 +178,7 @@ private fun chatServiceCreatesDistinctTitlesWithinSameMinute() {
         chatRepository = InMemoryChatRepository(),
         settingsRepository = InMemorySettingsRepository(AppSettings.defaults()),
         llmGateway = PreviewGateway(),
+        toolBus = AssistantToolBus(InMemoryNoteRepository(), FixedClock(Instant.parse("2026-08-06T09:04:00Z")), SequenceIdGenerator()),
         clock = FixedClock(Instant.parse("2026-08-06T09:04:00Z")),
         idGenerator = SequenceIdGenerator(),
     )
@@ -198,6 +205,7 @@ private fun chatServiceCreatesChatAndPostsConfiguredReply() {
         chatRepository = chatRepository,
         settingsRepository = settingsRepository,
         llmGateway = PreviewGateway(),
+        toolBus = AssistantToolBus(InMemoryNoteRepository(), FixedClock(Instant.parse("2026-08-06T09:05:00Z")), SequenceIdGenerator()),
         clock = FixedClock(Instant.parse("2026-08-06T09:05:00Z")),
         idGenerator = SequenceIdGenerator(),
     )
@@ -216,6 +224,7 @@ private fun chatServiceFallsBackToSystemMessageWithoutConfiguration() {
         chatRepository = InMemoryChatRepository(),
         settingsRepository = InMemorySettingsRepository(AppSettings.defaults()),
         llmGateway = PreviewGateway(),
+        toolBus = AssistantToolBus(InMemoryNoteRepository(), FixedClock(Instant.parse("2026-08-06T09:10:00Z")), SequenceIdGenerator()),
         clock = FixedClock(Instant.parse("2026-08-06T09:10:00Z")),
         idGenerator = SequenceIdGenerator(),
     )
@@ -225,6 +234,40 @@ private fun chatServiceFallsBackToSystemMessageWithoutConfiguration() {
     check(result.assistantMessage.role == SpeakerRole.SYSTEM)
     check(result.assistantMessage.kind == MessageKind.SYSTEM_EVENT)
     check(result.assistantMessage.text.contains("Settings"))
+}
+
+private fun chatServiceExecutesToolCallAndSavesAssistantNote() {
+    val chatRepository = InMemoryChatRepository()
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:12:00Z"))
+    val idGenerator = SequenceIdGenerator()
+    val chatService = AssistantChatService(
+        chatRepository = chatRepository,
+        settingsRepository = InMemorySettingsRepository(
+            AppSettings.create(
+                llmConfiguration = LlmConfiguration.create("OpenAI", "gpt-tool", "secret"),
+                theme = AppTheme.DARK,
+                locale = AppLocale.ENGLISH,
+            ),
+        ),
+        llmGateway = ToolCallingGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val result = chatService.sendMessage(chat.id, "Remember to buy milk")
+
+    check(result.assistantMessage.role == SpeakerRole.ASSISTANT)
+    check(result.assistantMessage.text.contains("Saved the note"))
+    check(result.chat.messages.size == 3)
+    check(result.chat.messages[1].kind == MessageKind.SYSTEM_EVENT)
+    check(result.chat.messages[1].text.contains("create_note saved note"))
+    val savedNote = noteRepository.list().single()
+    check(savedNote.source == NoteSource.ASSISTANT)
+    check(savedNote.text == "Buy milk")
+    check(savedNote.tags == listOf("shopping", "errands"))
 }
 
 private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
@@ -297,7 +340,24 @@ private class SequenceIdGenerator : IdGenerator {
 }
 
 private class PreviewGateway : LlmGateway {
-    override fun respond(configuration: LlmConfiguration, conversation: Chat, userMessage: String): String {
-        return "[${configuration.provider}/${configuration.model}] $userMessage"
+    override fun respond(request: LlmRequest): AssistantReply {
+        return AssistantReply("[${request.configuration.provider}/${request.configuration.model}] ${request.latestUserMessage}")
+    }
+}
+
+private class ToolCallingGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        if (request.toolResults.isEmpty()) {
+            return ToolCallRequest(
+                toolName = "create_note",
+                arguments = mapOf(
+                    "text" to "Buy milk",
+                    "tags" to "shopping errands",
+                ),
+            )
+        }
+
+        check(request.toolResults.single().toolName == "create_note")
+        return AssistantReply("Saved the note. ${request.toolResults.single().summary}")
     }
 }

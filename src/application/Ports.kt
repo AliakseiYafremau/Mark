@@ -23,7 +23,7 @@ interface SettingsRepository {
 }
 
 interface LlmGateway {
-    fun respond(configuration: LlmConfiguration, conversation: Chat, userMessage: String): String
+    fun respond(request: LlmRequest): LlmOutcome
 }
 
 interface Clock {
@@ -33,3 +33,32 @@ interface Clock {
 interface IdGenerator {
     fun newId(): String
 }
+
+data class LlmRequest(
+    val configuration: LlmConfiguration,
+    val conversation: Chat,
+    val latestUserMessage: String,
+    val availableTools: List<LlmToolSpecification>,
+    val toolResults: List<ToolResult>,
+)
+
+data class LlmToolSpecification(
+    val name: String,
+    val description: String,
+    val arguments: List<LlmToolArgument>,
+)
+
+data class LlmToolArgument(
+    val name: String,
+    val description: String,
+    val required: Boolean,
+)
+
+sealed interface LlmOutcome
+
+data class AssistantReply(val text: String) : LlmOutcome
+
+data class ToolCallRequest(
+    val toolName: String,
+    val arguments: Map<String, String>,
+) : LlmOutcome

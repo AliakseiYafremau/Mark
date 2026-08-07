@@ -2,13 +2,14 @@ package adapters
 
 import application.ChatRepository
 import application.Clock
+import application.AssistantReply
 import application.IdGenerator
 import application.LlmGateway
+import application.LlmRequest
 import application.NoteRepository
 import application.SettingsRepository
 import domain.AppSettings
 import domain.Chat
-import domain.LlmConfiguration
 import domain.Note
 import java.nio.file.Path
 import java.time.Instant
@@ -75,9 +76,15 @@ class UuidGenerator : IdGenerator {
 }
 
 class LocalPreviewLlmGateway : LlmGateway {
-    override fun respond(configuration: LlmConfiguration, conversation: Chat, userMessage: String): String {
-        val note = if (conversation.messages.size <= 1) "first turn" else "continuing chat"
-        return "[$note via ${configuration.provider}/${configuration.model}] You said: $userMessage"
+    override fun respond(request: LlmRequest): AssistantReply {
+        val note = if (request.conversation.messages.size <= 1) "first turn" else "continuing chat"
+        val summary = request.toolResults.lastOrNull()?.summary
+        val text = if (summary != null) {
+            "[tool result via ${request.configuration.provider}/${request.configuration.model}] $summary"
+        } else {
+            "[$note via ${request.configuration.provider}/${request.configuration.model}] You said: ${request.latestUserMessage}"
+        }
+        return AssistantReply(text)
     }
 }
 
