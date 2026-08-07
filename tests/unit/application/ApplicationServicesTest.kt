@@ -26,6 +26,7 @@ fun runApplicationServiceTests() {
     notesServiceRejectsBlankText()
     domainFactoriesNormalizeAndEncapsulateBehavior()
     chatServiceSupportsMultipleChatsAndSelection()
+    chatServiceCreatesDistinctTitlesWithinSameMinute()
     chatServiceCreatesChatAndPostsConfiguredReply()
     chatServiceFallsBackToSystemMessageWithoutConfiguration()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
@@ -114,11 +115,29 @@ private fun chatServiceSupportsMultipleChatsAndSelection() {
     check(firstChat.id != secondChat.id)
     check(chatService.listChats().size == 2)
     check(firstChat.title == "2026-08-06 09:04")
-    check(secondChat.title == "2026-08-06 09:04")
+    check(secondChat.title == "2026-08-06 09:04 (2)")
 
     chatService.sendMessage(secondChat.id, "hello")
     check(chatService.loadChat(secondChat.id).messages.size == 2)
     check(chatService.loadChat(firstChat.id).messages.isEmpty())
+}
+
+private fun chatServiceCreatesDistinctTitlesWithinSameMinute() {
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = InMemorySettingsRepository(AppSettings.defaults()),
+        llmGateway = PreviewGateway(),
+        clock = FixedClock(Instant.parse("2026-08-06T09:04:00Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val firstChat = chatService.listChats().single()
+    val secondChat = chatService.createChat()
+    val thirdChat = chatService.createChat()
+
+    check(firstChat.title == "2026-08-06 09:04")
+    check(secondChat.title == "2026-08-06 09:04 (2)")
+    check(thirdChat.title == "2026-08-06 09:04 (3)")
 }
 
 private fun chatServiceCreatesChatAndPostsConfiguredReply() {

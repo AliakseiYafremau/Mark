@@ -6,15 +6,14 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.ScrollView
 import android.widget.Spinner
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.AppBootstrap
@@ -44,7 +43,8 @@ class MainActivity : Activity() {
     private lateinit var settingsTabButton: Button
 
     private lateinit var chatStatusText: TextView
-    private lateinit var chatSelector: Spinner
+    private lateinit var chatListLabel: TextView
+    private lateinit var chatListView: ListView
     private lateinit var chatCreateButton: Button
     private lateinit var chatTranscript: TextView
     private lateinit var chatMessageInput: EditText
@@ -114,16 +114,15 @@ class MainActivity : Activity() {
 
     private fun buildChatScreen(): LinearLayout {
         chatStatusText = label()
-        chatSelector = Spinner(this).apply {
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    chats.getOrNull(position)?.let { chat ->
-                        selectedChatId = chat.id
-                        renderChat(chat)
-                    }
+        chatListLabel = label()
+        chatListView = ListView(this).apply {
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+            setOnItemClickListener { _, _, position, _ ->
+                chats.getOrNull(position)?.let { chat ->
+                    selectedChatId = chat.id
+                    renderChat(chat)
+                    setItemChecked(position, true)
                 }
-
-                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
         }
         chatCreateButton = button { createChat() }
@@ -150,7 +149,8 @@ class MainActivity : Activity() {
         return verticalLayout().apply {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             addView(chatStatusText)
-            addView(chatSelector)
+            addView(chatListLabel)
+            addView(chatListView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(140)))
             addView(chatCreateButton)
             addView(transcriptContainer)
             addView(messageRow)
@@ -246,6 +246,7 @@ class MainActivity : Activity() {
         chatTabButton.text = strings.text("tab.chat")
         notesTabButton.text = strings.text("tab.notes")
         settingsTabButton.text = strings.text("tab.settings")
+        chatListLabel.text = strings.text("chat.list")
         chatCreateButton.text = strings.text("chat.new")
         chatMessageInput.hint = strings.text("chat.input")
         chatSendButton.text = strings.text("chat.send")
@@ -299,12 +300,12 @@ class MainActivity : Activity() {
 
     private fun refreshChats() {
         chats = container.assistantChatService.listChats()
-        chatSelector.adapter = spinnerAdapter(chats.map { it.title })
+        chatListView.adapter = chatListAdapter(chats.map { chatListItem(it) })
         val selectedIndex = chats.indexOfFirst { it.id == selectedChatId }.takeIf { it >= 0 } ?: 0
         val selectedChat = chats.getOrNull(selectedIndex)
         if (selectedChat != null) {
             selectedChatId = selectedChat.id
-            chatSelector.setSelection(selectedIndex)
+            chatListView.setItemChecked(selectedIndex, true)
             renderChat(selectedChat)
         } else {
             chatTranscript.text = strings.text("chat.empty")
@@ -451,6 +452,12 @@ class MainActivity : Activity() {
         return if (note.tags.isEmpty()) preview else "$preview [${note.tags.joinToString(",")}]"
     }
 
+    private fun chatListItem(chat: Chat): String {
+        val preview = chat.messages.lastOrNull()?.text?.lineSequence()?.firstOrNull()?.take(40)
+            ?: strings.text("chat.empty")
+        return "${chat.title}\n$preview"
+    }
+
     private fun sourceLabel(note: Note): String {
         return when (note.source.name) {
             "USER" -> strings.text("notes.source.user")
@@ -507,6 +514,10 @@ class MainActivity : Activity() {
         return ArrayAdapter(this, android.R.layout.simple_spinner_item, items).apply {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
+    }
+
+    private fun chatListAdapter(items: List<String>): ArrayAdapter<String> {
+        return ArrayAdapter(this, android.R.layout.simple_list_item_activated_1, items)
     }
 
     private fun verticalLayout(): LinearLayout {

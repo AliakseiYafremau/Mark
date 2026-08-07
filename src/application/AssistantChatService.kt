@@ -27,9 +27,11 @@ class AssistantChatService(
 
     fun createChat(): Chat {
         val now = clock.now()
+        val existingChats = chatRepository.list()
+        val baseTitle = chatTitleFormatter.format(now.atZone(ZoneOffset.UTC))
         val chat = Chat.createUserStartedChat(
             id = idGenerator.newId(),
-            title = chatTitleFormatter.format(now.atZone(ZoneOffset.UTC)),
+            title = nextChatTitle(existingChats, baseTitle),
             now = now,
         )
         chatRepository.save(chat)
@@ -75,6 +77,13 @@ class AssistantChatService(
                 createdAt = now,
             )
         }
+    }
+
+    private fun nextChatTitle(existingChats: List<Chat>, baseTitle: String): String {
+        val sameBaseTitleCount = existingChats.count { chat ->
+            chat.title == baseTitle || chat.title.startsWith("$baseTitle (")
+        }
+        return if (sameBaseTitleCount == 0) baseTitle else "$baseTitle (${sameBaseTitleCount + 1})"
     }
 }
 
