@@ -84,18 +84,20 @@ private fun notesManualCrudUsesSpaceSeparatedTagsAndKeepsReminderMetadata() {
     )
     noteRepository.save(assistantReminder)
 
-    val created = notesService.createManualNote(
+    val created = notesService.createNote(
         text = " Buy groceries ",
-        tagsText = "errands weekly weekly",
+        tags = listOf("errands", "weekly", "weekly"),
+        reminderTime = null,
     )
     check(created.source == NoteSource.USER)
     check(created.tags == listOf("errands", "weekly"))
     check(created.reminderTime == null)
 
-    val updated = notesService.updateManualNote(
+    val updated = notesService.updateNote(
         noteId = assistantReminder.id,
         text = "Water the balcony plants",
-        tagsText = "home urgent",
+        tags = listOf("home", "urgent"),
+        reminderTime = assistantReminder.reminderTime,
     )
     check(updated.source == NoteSource.ASSISTANT)
     check(updated.tags == listOf("home", "urgent"))

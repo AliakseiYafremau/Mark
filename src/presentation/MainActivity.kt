@@ -366,9 +366,19 @@ class MainActivity : Activity() {
     private fun saveNote() {
         try {
             val note = if (selectedNoteId == null) {
-                container.notesService.createManualNote(noteTextInput.text.toString(), noteTagsInput.text.toString())
+                container.notesService.createNote(
+                    text = noteTextInput.text.toString(),
+                    tags = parseManualTags(noteTagsInput.text.toString()),
+                    reminderTime = null,
+                )
             } else {
-                container.notesService.updateManualNote(selectedNoteId!!, noteTextInput.text.toString(), noteTagsInput.text.toString())
+                val existingNote = notes.firstOrNull { it.id == selectedNoteId } ?: return
+                container.notesService.updateNote(
+                    noteId = existingNote.id,
+                    text = noteTextInput.text.toString(),
+                    tags = parseManualTags(noteTagsInput.text.toString()),
+                    reminderTime = existingNote.reminderTime,
+                )
             }
             selectedNoteId = note.id
             noteStatusText.text = strings.text("status.saved")
@@ -440,6 +450,10 @@ class MainActivity : Activity() {
             "ASSISTANT" -> strings.text("notes.source.assistant")
             else -> note.source.name.lowercase().replaceFirstChar { it.uppercase() }
         }
+    }
+
+    private fun parseManualTags(tagsText: String): List<String> {
+        return tagsText.split(Regex("\\s+")).filter { it.isNotBlank() }
     }
 
     private fun applyTheme() {
