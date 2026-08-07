@@ -2,7 +2,7 @@
 
 **What to build:** the user can configure API key, provider/model, global theme, and global locale from Settings.
 
-**Blocked by:** 01 — Foundation for Chat, Notes, and Settings
+**Blocked by:** 01 — Foundation for Chat, Notes, and Settings, 09 — UI Design Implementation
 
 **Status:** ready-for-agent
 

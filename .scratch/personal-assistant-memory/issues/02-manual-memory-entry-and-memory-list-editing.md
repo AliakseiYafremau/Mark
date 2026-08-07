@@ -2,7 +2,7 @@
 
 **What to build:** the user can manually create, view, edit, and delete Notes in the Notes list, including tags and reminder fields.
 
-**Blocked by:** 01 — Foundation for Chat, Notes, and Settings
+**Blocked by:** 01 — Foundation for Chat, Notes, and Settings, 09 — UI Design Implementation
 
 **Status:** ready-for-agent
 
