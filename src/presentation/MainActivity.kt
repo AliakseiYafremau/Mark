@@ -25,8 +25,6 @@ import domain.Chat
 import domain.Message
 import domain.Note
 import java.nio.file.Path
-import java.time.Instant
-import java.time.format.DateTimeParseException
 
 class MainActivity : Activity() {
     private lateinit var container: AppContainer
@@ -54,7 +52,6 @@ class MainActivity : Activity() {
     private lateinit var notesListView: ListView
     private lateinit var noteTextInput: EditText
     private lateinit var noteTagsInput: EditText
-    private lateinit var noteReminderInput: EditText
     private lateinit var noteSourceValue: TextView
     private lateinit var noteNewButton: Button
     private lateinit var noteSaveButton: Button
@@ -168,7 +165,6 @@ class MainActivity : Activity() {
         }
         noteTextInput = editText(singleLine = false)
         noteTagsInput = editText(singleLine = true)
-        noteReminderInput = editText(singleLine = true)
         noteSourceValue = label()
         noteNewButton = button { clearNoteEditor() }
         noteSaveButton = button { saveNote() }
@@ -187,7 +183,6 @@ class MainActivity : Activity() {
             addView(notesListView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(noteTextInput)
             addView(noteTagsInput)
-            addView(noteReminderInput)
             addView(noteSourceValue)
             addView(buttons)
             addView(noteStatusText)
@@ -253,7 +248,6 @@ class MainActivity : Activity() {
         notesListLabel.text = strings.text("notes.list")
         noteTextInput.hint = strings.text("notes.text")
         noteTagsInput.hint = strings.text("notes.tags")
-        noteReminderInput.hint = strings.text("notes.reminder")
         noteNewButton.text = strings.text("notes.new")
         noteSaveButton.text = strings.text("notes.save")
         noteDeleteButton.text = strings.text("notes.delete")
@@ -338,8 +332,7 @@ class MainActivity : Activity() {
 
     private fun loadNote(note: Note) {
         noteTextInput.setText(note.text)
-        noteTagsInput.setText(note.tags.joinToString(", "))
-        noteReminderInput.setText(note.reminderTime?.toString().orEmpty())
+        noteTagsInput.setText(note.tags.joinToString(" "))
         noteSourceValue.text = "${strings.text("notes.source")}: ${sourceLabel(note)}"
     }
 
@@ -347,7 +340,6 @@ class MainActivity : Activity() {
         selectedNoteId = null
         noteTextInput.setText("")
         noteTagsInput.setText("")
-        noteReminderInput.setText("")
         noteSourceValue.text = "${strings.text("notes.source")}: ${strings.text("notes.source.user")}"
         noteStatusText.text = ""
     }
@@ -372,13 +364,11 @@ class MainActivity : Activity() {
     }
 
     private fun saveNote() {
-        val reminderTime = parseReminderTime() ?: return
-        val tags = noteTagsInput.text.toString().split(",")
         try {
             val note = if (selectedNoteId == null) {
-                container.notesService.createNote(noteTextInput.text.toString(), tags, reminderTime)
+                container.notesService.createManualNote(noteTextInput.text.toString(), noteTagsInput.text.toString())
             } else {
-                container.notesService.updateNote(selectedNoteId!!, noteTextInput.text.toString(), tags, reminderTime)
+                container.notesService.updateManualNote(selectedNoteId!!, noteTextInput.text.toString(), noteTagsInput.text.toString())
             }
             selectedNoteId = note.id
             noteStatusText.text = strings.text("status.saved")
@@ -415,20 +405,6 @@ class MainActivity : Activity() {
         refreshAll()
     }
 
-    private fun parseReminderTime(): Instant? {
-        val raw = noteReminderInput.text.toString().trim()
-        if (raw.isEmpty()) {
-            return null
-        }
-
-        return try {
-            Instant.parse(raw)
-        } catch (_: DateTimeParseException) {
-            toast(strings.text("status.invalidDate"))
-            null
-        }
-    }
-
     private fun showScreen(screen: View) {
         chatScreen.visibility = if (screen === chatScreen) View.VISIBLE else View.GONE
         notesScreen.visibility = if (screen === notesScreen) View.VISIBLE else View.GONE
@@ -461,6 +437,7 @@ class MainActivity : Activity() {
     private fun sourceLabel(note: Note): String {
         return when (note.source.name) {
             "USER" -> strings.text("notes.source.user")
+            "ASSISTANT" -> strings.text("notes.source.assistant")
             else -> note.source.name.lowercase().replaceFirstChar { it.uppercase() }
         }
     }

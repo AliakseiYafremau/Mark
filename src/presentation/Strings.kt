@@ -28,9 +28,9 @@ class Strings(private val locale: AppLocale) {
                 "notes.delete" to "Delete",
                 "notes.text" to "Text",
                 "notes.tags" to "Tags",
-                "notes.reminder" to "Reminder time (ISO-8601)",
                 "notes.source" to "Source",
                 "notes.source.user" to "User",
+                "notes.source.assistant" to "Assistant",
                 "settings.provider" to "Provider",
                 "settings.model" to "Model",
                 "settings.apiKey" to "API key",
@@ -43,7 +43,6 @@ class Strings(private val locale: AppLocale) {
                 "settings.locale.english" to "English",
                 "settings.locale.spanish" to "Spanish",
                 "status.saved" to "Saved.",
-                "status.invalidDate" to "Invalid reminder time. Use ISO-8601 or leave it empty.",
             ),
             AppLocale.SPANISH to mapOf(
                 "app.title" to "Memoria del Asistente Personal",
@@ -64,9 +63,9 @@ class Strings(private val locale: AppLocale) {
                 "notes.delete" to "Eliminar",
                 "notes.text" to "Texto",
                 "notes.tags" to "Etiquetas",
-                "notes.reminder" to "Hora del recordatorio (ISO-8601)",
                 "notes.source" to "Origen",
                 "notes.source.user" to "Usuario",
+                "notes.source.assistant" to "Asistente",
                 "settings.provider" to "Proveedor",
                 "settings.model" to "Modelo",
                 "settings.apiKey" to "Clave API",
@@ -79,7 +78,6 @@ class Strings(private val locale: AppLocale) {
                 "settings.locale.english" to "Ingles",
                 "settings.locale.spanish" to "Espanol",
                 "status.saved" to "Guardado.",
-                "status.invalidDate" to "Hora del recordatorio no valida. Usa ISO-8601 o dejala vacia.",
             ),
         )
     }

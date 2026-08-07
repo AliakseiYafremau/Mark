@@ -85,6 +85,19 @@ class Note private constructor(
             )
         }
 
+        fun createAssistantNote(id: String, text: String, tags: List<String>, reminderTime: Instant?, now: Instant): Note {
+            return Note(
+                id = id,
+                text = normalizeText(text),
+                tags = normalizeTags(tags),
+                source = NoteSource.ASSISTANT,
+                reminderTime = reminderTime,
+                reminderState = reminderStateFor(reminderTime),
+                createdAt = now,
+                updatedAt = now,
+            )
+        }
+
         private fun normalizeText(text: String): String {
             return text.trim().also {
                 require(it.isNotBlank()) { "Note text must not be blank." }

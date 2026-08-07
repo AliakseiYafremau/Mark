@@ -32,19 +32,25 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 18. As a user, I want a separate Notes list screen, so that I can inspect memory outside Chat.
 19. As a user, I want to create a Note manually from the Notes list, so that I can store information without going through Chat.
 20. As a user, I want to edit a Note manually from the Notes list, so that I can correct or refine stored information.
-21. As a user, I want to delete a Note manually from the Notes list, so that I can remove memory directly.
-22. As a user, I want reminders to be represented as Notes with Reminder Time, so that the model stays simple.
-23. As a user, I want Reminder Time to be structured, so that due reminders can be detected reliably.
-24. As a user, I want reminder state to stay minimal, so that reminder behavior remains predictable in V1.
-25. As a user, I want a reminder to become done after it fires, so that old reminders do not remain active forever.
-26. As a user, I want a due reminder to start a new Chat, so that reminders feel assistant-driven rather than mixed into an unrelated conversation.
-27. As a user, I want reminder-origin Chats to be distinguishable from normal Chats, so that the product can explain why the conversation appeared.
-28. As a user, I want the Assistant to post the first reminder message in the new reminder-origin Chat, so that the reminder arrives in the same conversational style as normal use.
-29. As a user, I want the app to persist my LLM credentials and model configuration, so that I can use my own provider setup.
-30. As a user, I want global theme and locale settings, so that the UI can support different visual themes and languages over time.
-31. As a user, I want the first version of Settings to stay small, so that setup remains clear and focused on the core assistant experience.
-32. As a user, I want the app to remain local-first, so that my Notes and settings stay on my device.
-33. As a user, I want immediate usefulness with a small number of Notes, so that I get value on day one.
+21. As a user, I want to edit text and tags through one shared Note editor, so that manual create and manual edit feel like one workflow instead of two separate tools.
+22. As a user, I want tags in the Notes list to be simple single-word tags entered in one space-separated field, so that manual tagging stays lightweight in V1.
+23. As a user, I want assistant-created Notes to remain manually editable from the Notes list, so that memory stays under my control after creation.
+24. As a user, I want Note Source to stay visible while editing, so that I can still see whether a Note came from me or from the Assistant.
+25. As a user, I want manual Notes CRUD to work without editing Reminder Time yet, so that the first Notes slice stays focused.
+26. As a user, I want manual Notes CRUD to stay focused on text and tags without showing reminder data in the Notes screen, so that reminder behavior remains assistant-driven in V1.
+27. As a user, I want to delete a Note manually from the Notes list, so that I can remove memory directly.
+28. As a user, I want reminders to be represented as Notes with Reminder Time, so that the model stays simple.
+29. As a user, I want Reminder Time to be structured, so that due reminders can be detected reliably.
+30. As a user, I want reminder state to stay minimal, so that reminder behavior remains predictable in V1.
+31. As a user, I want a reminder to become done after it fires, so that old reminders do not remain active forever.
+32. As a user, I want a due reminder to start a new Chat, so that reminders feel assistant-driven rather than mixed into an unrelated conversation.
+33. As a user, I want reminder-origin Chats to be distinguishable from normal Chats, so that the product can explain why the conversation appeared.
+34. As a user, I want the Assistant to post the first reminder message in the new reminder-origin Chat, so that the reminder arrives in the same conversational style as normal use.
+35. As a user, I want the app to persist my LLM credentials and model configuration, so that I can use my own provider setup.
+36. As a user, I want global theme and locale settings, so that the UI can support different visual themes and languages over time.
+37. As a user, I want the first version of Settings to stay small, so that setup remains clear and focused on the core assistant experience.
+38. As a user, I want the app to remain local-first, so that my Notes and settings stay on my device.
+39. As a user, I want immediate usefulness with a small number of Notes, so that I get value on day one.
 
 ## Implementation Decisions
 
@@ -70,6 +76,12 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 - The Assistant may update a Note from Chat when the target Note is clear.
 - The Assistant may delete a Note from Chat only after explicit confirmation.
 - Manual Note creation, editing, and deletion happen in the Notes list screen.
+- Task 02 uses one shared Note editor for manual create and manual edit rather than separate flows.
+- In task 02, manual Note editing is limited to `text` and `tags`.
+- In task 02, tags are entered as one space-separated field because V1 tags are single-word tags.
+- Assistant-created Notes remain manually editable in the Notes list; `Note Source` is visible provenance, not an editing restriction.
+- In task 02, `Reminder Time` is not manually editable from the Notes list.
+- In task 02, reminder data is not exposed in the Notes list UI; reminder creation and reminder visibility stay outside this manual Notes slice.
 - Assistant-generated tags are allowed; the user can edit those tags later in the Notes list.
 - Reminder-driven behavior is limited to creating a new Chat and posting the reminder there. Additional delivery controls are out of scope for this slice.
 - Settings in V1 cover LLM/provider configuration plus global theme and locale. Reminder delivery controls and configurable memory-behavior controls are not included in this first slice.
@@ -81,6 +93,7 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 - The highest-value seam for assistant behavior is the application boundary around `AssistantChatService`: user message in, assistant response out, and visible side effects on Chats and Notes.
 - The highest-value seam for reminder behavior is the application boundary around `ReminderService`: due reminder in, new reminder-origin Chat plus closed Reminder out.
 - `NotesService` should be tested through observable CRUD behavior for the Notes list, not repository interaction details.
+- The highest-value seam for task 02 stays at the application boundary around `NotesService`, with presentation tests focused only on observable Notes screen behavior such as the shared editor contract, space-separated tags, and absence of reminder controls.
 - High-value Assistant Chat tests should cover:
   - recalling relevant Notes during a Chat;
   - staying silent about memory when it is not materially relevant;
@@ -95,9 +108,10 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
   - the Reminder being marked done after firing.
 - High-value Notes list tests should cover:
   - unified listing of user-created and assistant-created Notes;
-  - manual create, update, and delete flows;
-  - visible reminder state on Notes that carry Reminder Time;
-  - tag editing from the Notes list.
+  - manual create, update, and delete flows through one shared editor;
+  - tag editing from one space-separated field;
+  - manual editing of assistant-created Notes;
+  - absence of reminder controls or reminder metadata in the Notes screen.
 - High-value Settings tests should cover:
   - saving and loading LLM/provider configuration;
   - saving and loading global theme and locale;
@@ -108,6 +122,7 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 
 - Separate domain models for notes, facts, and reminders
 - Repeating reminders
+- Manual editing of Reminder Time from the Notes list in task 02
 - Additional reminder delivery controls
 - Push delivery channels
 - Configurable memory-behavior settings

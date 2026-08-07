@@ -25,6 +25,10 @@ class NotesService(
         return note
     }
 
+    fun createManualNote(text: String, tagsText: String): Note {
+        return createNote(text, manualTags(tagsText), reminderTime = null)
+    }
+
     fun updateNote(noteId: String, text: String, tags: List<String>, reminderTime: Instant?): Note {
         val existingNote = noteRepository.list().firstOrNull { it.id == noteId }
             ?: throw NoSuchElementException("Note $noteId was not found.")
@@ -38,9 +42,19 @@ class NotesService(
         return existingNote
     }
 
+    fun updateManualNote(noteId: String, text: String, tagsText: String): Note {
+        val existingNote = noteRepository.list().firstOrNull { it.id == noteId }
+            ?: throw NoSuchElementException("Note $noteId was not found.")
+        return updateNote(existingNote.id, text, manualTags(tagsText), existingNote.reminderTime)
+    }
+
     fun deleteNote(noteId: String) {
         val existingNote = noteRepository.list().firstOrNull { it.id == noteId }
             ?: throw NoSuchElementException("Note $noteId was not found.")
         noteRepository.delete(existingNote.id)
+    }
+
+    private fun manualTags(tagsText: String): List<String> {
+        return tagsText.split(Regex("\\s+")).filter { it.isNotBlank() }
     }
 }

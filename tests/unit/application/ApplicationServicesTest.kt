@@ -23,6 +23,7 @@ import java.time.Instant
 
 fun runApplicationServiceTests() {
     notesCrudPersistsAndUpdatesReminderState()
+    notesManualCrudUsesSpaceSeparatedTagsAndKeepsReminderMetadata()
     notesServiceRejectsBlankText()
     domainFactoriesNormalizeAndEncapsulateBehavior()
     chatServiceSupportsMultipleChatsAndSelection()
@@ -70,6 +71,38 @@ private fun notesServiceRejectsBlankText() {
     check(failed)
 }
 
+private fun notesManualCrudUsesSpaceSeparatedTagsAndKeepsReminderMetadata() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T10:00:00Z"))
+    val notesService = NotesService(noteRepository, clock, SequenceIdGenerator())
+    val assistantReminder = Note.createAssistantNote(
+        id = "assistant-1",
+        text = "Water the plants",
+        tags = listOf("home"),
+        reminderTime = Instant.parse("2026-08-10T08:30:00Z"),
+        now = Instant.parse("2026-08-06T09:59:00Z"),
+    )
+    noteRepository.save(assistantReminder)
+
+    val created = notesService.createManualNote(
+        text = " Buy groceries ",
+        tagsText = "errands weekly weekly",
+    )
+    check(created.source == NoteSource.USER)
+    check(created.tags == listOf("errands", "weekly"))
+    check(created.reminderTime == null)
+
+    val updated = notesService.updateManualNote(
+        noteId = assistantReminder.id,
+        text = "Water the balcony plants",
+        tagsText = "home urgent",
+    )
+    check(updated.source == NoteSource.ASSISTANT)
+    check(updated.tags == listOf("home", "urgent"))
+    check(updated.reminderTime == Instant.parse("2026-08-10T08:30:00Z"))
+    check(updated.reminderState == ReminderState.ACTIVE)
+}
+
 private fun domainFactoriesNormalizeAndEncapsulateBehavior() {
     val now = Instant.parse("2026-08-06T09:03:00Z")
     val created = Note.createUserNote(
@@ -83,6 +116,16 @@ private fun domainFactoriesNormalizeAndEncapsulateBehavior() {
     check(created.tags == listOf("health", "admin"))
     check(created.source == NoteSource.USER)
     check(created.reminderState == ReminderState.ACTIVE)
+
+    val assistantNote = Note.createAssistantNote(
+        id = "note-2",
+        text = "  Bring umbrella  ",
+        tags = listOf("weather"),
+        reminderTime = null,
+        now = now,
+    )
+    check(assistantNote.source == NoteSource.ASSISTANT)
+    check(assistantNote.reminderState == ReminderState.DONE)
 
     created.edit(
         text = "  Annual dentist appointment ",
