@@ -93,7 +93,7 @@ private fun domainFactoriesNormalizeAndEncapsulateBehavior() {
     check(created.tags == listOf("admin"))
     check(created.reminderState == ReminderState.DONE)
 
-    val chat = Chat.createUserStartedChat(id = "chat-1", title = "Chat 1", now = now)
+    val chat = Chat.createUserStartedChat(id = "chat-1", title = "2026-08-06 09:03", now = now)
     chat.addMessage(domain.Message.userPlainText("msg-1", " hello ", now))
     check(chat.messages.single().text == "hello")
 }
@@ -110,9 +110,11 @@ private fun chatServiceSupportsMultipleChatsAndSelection() {
     )
 
     val firstChat = chatService.listChats().single()
-    val secondChat = chatService.createChat("Planning")
+    val secondChat = chatService.createChat()
     check(firstChat.id != secondChat.id)
     check(chatService.listChats().size == 2)
+    check(firstChat.title == "2026-08-06 09:04")
+    check(secondChat.title == "2026-08-06 09:04")
 
     chatService.sendMessage(secondChat.id, "hello")
     check(chatService.loadChat(secondChat.id).messages.size == 2)

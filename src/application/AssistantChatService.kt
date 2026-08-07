@@ -3,6 +3,8 @@ package application
 import domain.AppSettings
 import domain.Chat
 import domain.Message
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 class AssistantChatService(
     private val chatRepository: ChatRepository,
@@ -11,9 +13,11 @@ class AssistantChatService(
     private val clock: Clock,
     private val idGenerator: IdGenerator,
 ) {
+    private val chatTitleFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
     fun listChats(): List<Chat> {
         val existingChats = chatRepository.list().sortedByDescending { it.updatedAt }
-        return if (existingChats.isNotEmpty()) existingChats else listOf(createChat("Chat 1"))
+        return if (existingChats.isNotEmpty()) existingChats else listOf(createChat())
     }
 
     fun loadChat(chatId: String): Chat {
@@ -21,12 +25,11 @@ class AssistantChatService(
             ?: throw NoSuchElementException("Chat $chatId was not found.")
     }
 
-    fun createChat(title: String): Chat {
+    fun createChat(): Chat {
         val now = clock.now()
-        val nextTitle = title.trim().ifBlank { "Chat ${chatRepository.list().size + 1}" }
         val chat = Chat.createUserStartedChat(
             id = idGenerator.newId(),
-            title = nextTitle,
+            title = chatTitleFormatter.format(now.atZone(ZoneOffset.UTC)),
             now = now,
         )
         chatRepository.save(chat)

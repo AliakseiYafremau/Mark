@@ -45,7 +45,6 @@ class MainActivity : Activity() {
 
     private lateinit var chatStatusText: TextView
     private lateinit var chatSelector: Spinner
-    private lateinit var chatTitleInput: EditText
     private lateinit var chatCreateButton: Button
     private lateinit var chatTranscript: TextView
     private lateinit var chatMessageInput: EditText
@@ -127,18 +126,12 @@ class MainActivity : Activity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
         }
-        chatTitleInput = editText(singleLine = true)
         chatCreateButton = button { createChat() }
         chatTranscript = label().apply {
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         chatMessageInput = editText(singleLine = false)
         chatSendButton = button { sendChatMessage() }
-
-        val createRow = horizontalLayout().apply {
-            addView(chatTitleInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(chatCreateButton)
-        }
 
         val messageRow = horizontalLayout().apply {
             addView(chatMessageInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -158,7 +151,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             addView(chatStatusText)
             addView(chatSelector)
-            addView(createRow)
+            addView(chatCreateButton)
             addView(transcriptContainer)
             addView(messageRow)
         }
@@ -254,7 +247,6 @@ class MainActivity : Activity() {
         notesTabButton.text = strings.text("tab.notes")
         settingsTabButton.text = strings.text("tab.settings")
         chatCreateButton.text = strings.text("chat.new")
-        chatTitleInput.hint = strings.text("chat.title")
         chatMessageInput.hint = strings.text("chat.input")
         chatSendButton.text = strings.text("chat.send")
         notesListLabel.text = strings.text("notes.list")
@@ -360,9 +352,8 @@ class MainActivity : Activity() {
     }
 
     private fun createChat() {
-        val chat = container.assistantChatService.createChat(chatTitleInput.text.toString())
+        val chat = container.assistantChatService.createChat()
         selectedChatId = chat.id
-        chatTitleInput.setText("")
         refreshChats()
     }
 
