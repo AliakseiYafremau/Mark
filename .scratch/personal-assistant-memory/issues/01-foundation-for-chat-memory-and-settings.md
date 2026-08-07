@@ -4,9 +4,9 @@
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The app has three primary surfaces: chat, memory list, and settings.
-- [ ] The app persists the base `Chat`, `Message`, and `Note` model locally.
-- [ ] The user can save and reuse LLM configuration needed for assistant interactions.
-- [ ] The app shell supports global theme and locale switching.
+- [x] The app has three primary surfaces: chat, memory list, and settings.
+- [x] The app persists the base `Chat`, `Message`, and `Note` model locally.
+- [x] The user can save and reuse LLM configuration needed for assistant interactions.
+- [x] The app shell supports global theme and locale switching.
