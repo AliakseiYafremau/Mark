@@ -27,6 +27,7 @@ enum class SpeakerRole : Serializable {
 enum class MessageKind : Serializable {
     PLAIN_TEXT,
     CONFIRMATION,
+    CHOICE_REQUEST,
     SYSTEM_EVENT,
 }
 
@@ -145,6 +146,26 @@ class Message private constructor(
             )
         }
 
+        fun assistantConfirmation(id: String, text: String, createdAt: Instant): Message {
+            return Message(
+                id = id,
+                role = SpeakerRole.ASSISTANT,
+                kind = MessageKind.CONFIRMATION,
+                text = normalizeText(text, "Confirmation message text must not be blank."),
+                createdAt = createdAt,
+            )
+        }
+
+        fun assistantChoiceRequest(id: String, text: String, createdAt: Instant): Message {
+            return Message(
+                id = id,
+                role = SpeakerRole.ASSISTANT,
+                kind = MessageKind.CHOICE_REQUEST,
+                text = normalizeText(text, "Choice request text must not be blank."),
+                createdAt = createdAt,
+            )
+        }
+
         fun systemEvent(id: String, text: String, createdAt: Instant): Message {
             return Message(
                 id = id,
@@ -169,18 +190,33 @@ class Chat private constructor(
     val origin: ChatOrigin,
     val triggerNoteId: String?,
     messages: List<Message>,
+    pendingInteraction: PendingInteraction?,
     val createdAt: Instant,
     updatedAt: Instant,
 ) : Serializable {
     private val storedMessages = messages.toMutableList()
     val messages: List<Message>
         get() = storedMessages.toList()
+    var pendingInteraction: PendingInteraction? = pendingInteraction
+        private set
     var updatedAt: Instant = updatedAt
         private set
 
     fun addMessage(message: Message) {
         storedMessages += message
         updatedAt = message.createdAt
+    }
+
+    fun awaitConfirmation(action: ProposedAction, prompt: String) {
+        pendingInteraction = PendingConfirmation(action = action, prompt = prompt)
+    }
+
+    fun awaitChoice(prompt: String, options: List<PendingChoiceOption>) {
+        pendingInteraction = PendingChoice(prompt = prompt, options = options)
+    }
+
+    fun clearPendingInteraction() {
+        pendingInteraction = null
     }
 
     companion object {
@@ -191,6 +227,7 @@ class Chat private constructor(
                 origin = ChatOrigin.USER,
                 triggerNoteId = null,
                 messages = emptyList(),
+                pendingInteraction = null,
                 createdAt = now,
                 updatedAt = now,
             )
@@ -203,6 +240,44 @@ class Chat private constructor(
         }
     }
 }
+
+sealed interface ProposedAction : Serializable
+
+data class CreateNoteAction(
+    val text: String,
+    val tags: List<String>,
+    val reminderTime: Instant?,
+) : ProposedAction
+
+data class UpdateNoteAction(
+    val noteId: String,
+    val text: String,
+    val tags: List<String>,
+    val reminderTime: Instant?,
+) : ProposedAction
+
+data class DeleteNoteAction(
+    val noteId: String,
+) : ProposedAction
+
+sealed interface PendingInteraction : Serializable
+
+data class PendingConfirmation(
+    val action: ProposedAction,
+    val prompt: String,
+) : PendingInteraction
+
+data class PendingChoice(
+    val prompt: String,
+    val options: List<PendingChoiceOption>,
+) : PendingInteraction
+
+data class PendingChoiceOption(
+    val id: String,
+    val label: String,
+    val action: ProposedAction,
+    val confirmationPrompt: String?,
+) : Serializable
 
 class LlmConfiguration private constructor(
     val provider: String,

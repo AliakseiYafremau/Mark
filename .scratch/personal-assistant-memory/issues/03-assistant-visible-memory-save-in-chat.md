@@ -4,14 +4,14 @@
 
 **Blocked by:** 01 — Foundation for Chat, Notes, and Settings
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The Assistant can create a Note from a Chat interaction.
-- [ ] The Assistant can update a Note from Chat when the target Note is clear.
-- [ ] When save confidence is low, the Assistant asks before saving.
-- [ ] The Assistant asks for clarification when several Notes match an update or delete request.
-- [ ] Every successful create or update is surfaced as a visible Assistant action in Chat.
-- [ ] The Assistant requires confirmation before deleting a Note from Chat.
+- [x] The Assistant can create a Note from a Chat interaction.
+- [x] The Assistant can update a Note from Chat when the target Note is clear.
+- [x] When save confidence is low, the Assistant asks before saving.
+- [x] The Assistant asks for clarification when several Notes match an update or delete request.
+- [x] Every successful create or update is surfaced as a visible Assistant action in Chat.
+- [x] The Assistant requires confirmation before deleting a Note from Chat.
 
 ## Problem Statement
 
@@ -91,3 +91,9 @@ Extend the chat-centered runtime so the Assistant can manage Notes through struc
 - This task is the first runtime slice that treats confirmation and choice as first-class Assistant interactions rather than plain assistant prose.
 - The most important architectural outcome is not only Note update and delete support, but a durable Chat interaction model that can later support more tools and more storages without changing the core user-facing contract.
 - `04 — Contextual Note Recall in Chat Answers` depends on this task, so the interaction model here should stay clean and reusable for later note-recall behavior.
+
+## Closure
+
+- Implemented generic pending confirmation and pending choice state on `Chat`, plus explicit confirmation and choice message kinds.
+- Extended `AssistantToolBus` with chat-driven `update_note` and `delete_note` actions and structured outcomes for completed actions, confirmation requests, choice requests, and failures.
+- Verified with `bash ./run-tests.sh` on 2026-08-10.
