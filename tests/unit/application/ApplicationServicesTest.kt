@@ -37,9 +37,14 @@ fun runApplicationServiceTests() {
     chatServiceExecutesToolCallAndSavesAssistantNote()
     chatServiceUpdatesClearNoteFromToolCall()
     chatServiceRequestsConfirmationForUncertainCreate()
+    chatServiceRequestsConfirmationForUncertainUpdate()
+    chatServiceRepeatsConfirmationPromptForInvalidReply()
     chatServiceRequestsChoiceForAmbiguousUpdate()
+    chatServiceRepeatsChoicePromptForInvalidSelection()
     chatServiceRequiresConfirmationBeforeDeletingNote()
     chatServiceRequestsChoiceBeforeDeletingAmbiguousNote()
+    chatServiceReportsNoMatchForUpdate()
+    chatServiceReportsNoMatchForDelete()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
 }
 
@@ -313,10 +318,20 @@ private fun chatServiceRequestsConfirmationForUncertainCreate() {
     val noteRepository = InMemoryNoteRepository()
     val clock = FixedClock(Instant.parse("2026-08-06T09:14:00Z"))
     val idGenerator = SequenceIdGenerator()
+    val llmGateway = OneShotToolGateway(
+        ToolCallRequest(
+            toolName = "create_note",
+            arguments = mapOf(
+                "text" to "Prefers aisle seats",
+                "tags" to "travel preference",
+                "confirmationRequired" to "true",
+            ),
+        ),
+    )
     val chatService = AssistantChatService(
         chatRepository = InMemoryChatRepository(),
         settingsRepository = configuredSettingsRepository("gpt-confirm"),
-        llmGateway = ConfirmCreateGateway(),
+        llmGateway = llmGateway,
         toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
         clock = clock,
         idGenerator = idGenerator,
@@ -335,6 +350,84 @@ private fun chatServiceRequestsConfirmationForUncertainCreate() {
     check(secondTurn.assistantMessage.text.contains("create_note saved note"))
     check(secondTurn.chat.pendingInteraction == null)
     check(noteRepository.list().single().text == "Prefers aisle seats")
+    check(llmGateway.callCount == 1)
+}
+
+private fun chatServiceRequestsConfirmationForUncertainUpdate() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:14:30Z"))
+    val idGenerator = SequenceIdGenerator()
+    noteRepository.save(
+        Note.createAssistantNote(
+            id = "note-1",
+            text = "Book dentist appointment",
+            tags = listOf("health"),
+            reminderTime = null,
+            now = Instant.parse("2026-08-06T09:00:00Z"),
+        ),
+    )
+    val llmGateway = OneShotToolGateway(
+        ToolCallRequest(
+            toolName = "update_note",
+            arguments = mapOf(
+                "query" to "dentist",
+                "text" to "Book annual dentist appointment",
+                "tags" to "health yearly",
+                "confirmationRequired" to "true",
+            ),
+        ),
+    )
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-confirm-update"),
+        llmGateway = llmGateway,
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val firstTurn = chatService.sendMessage(chat.id, "Update my dentist note")
+    check(firstTurn.assistantMessage.kind == MessageKind.CONFIRMATION)
+    check(firstTurn.assistantMessage.text.contains("Update this note?"))
+    check(noteRepository.list().single().text == "Book dentist appointment")
+
+    val secondTurn = chatService.sendMessage(chat.id, "yes")
+    check(secondTurn.assistantMessage.kind == MessageKind.SYSTEM_EVENT)
+    check(secondTurn.assistantMessage.text.contains("update_note updated note note-1"))
+    check(noteRepository.list().single().text == "Book annual dentist appointment")
+    check(llmGateway.callCount == 1)
+}
+
+private fun chatServiceRepeatsConfirmationPromptForInvalidReply() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:14:45Z"))
+    val idGenerator = SequenceIdGenerator()
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-confirm-invalid"),
+        llmGateway = OneShotToolGateway(
+            ToolCallRequest(
+                toolName = "create_note",
+                arguments = mapOf(
+                    "text" to "Prefers window seats",
+                    "confirmationRequired" to "true",
+                ),
+            ),
+        ),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    chatService.sendMessage(chat.id, "Maybe remember I prefer window seats")
+    val followUp = chatService.sendMessage(chat.id, "maybe")
+
+    check(followUp.assistantMessage.kind == MessageKind.CONFIRMATION)
+    check(followUp.assistantMessage.text.contains("Reply yes or no."))
+    check(chatService.loadChat(chat.id).pendingInteraction != null)
+    check(noteRepository.list().isEmpty())
 }
 
 private fun chatServiceRequestsChoiceForAmbiguousUpdate() {
@@ -383,6 +476,48 @@ private fun chatServiceRequestsChoiceForAmbiguousUpdate() {
     val updatedOfficeNote = noteRepository.list().first { it.id == "note-2" }
     check(updatedOfficeNote.text == "Buy milk and fruit for office")
     check(noteRepository.list().first { it.id == "note-1" }.text == "Buy milk")
+}
+
+private fun chatServiceRepeatsChoicePromptForInvalidSelection() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:15:30Z"))
+    val idGenerator = SequenceIdGenerator()
+    noteRepository.save(
+        Note.createAssistantNote(
+            id = "note-1",
+            text = "Buy milk",
+            tags = listOf("shopping"),
+            reminderTime = null,
+            now = Instant.parse("2026-08-06T09:00:00Z"),
+        ),
+    )
+    noteRepository.save(
+        Note.createAssistantNote(
+            id = "note-2",
+            text = "Buy milk for office",
+            tags = listOf("shopping", "office"),
+            reminderTime = null,
+            now = Instant.parse("2026-08-06T09:01:00Z"),
+        ),
+    )
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-choice-invalid"),
+        llmGateway = AmbiguousUpdateGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    chatService.sendMessage(chat.id, "Update my milk note")
+    val followUp = chatService.sendMessage(chat.id, "banana")
+
+    check(followUp.assistantMessage.kind == MessageKind.CHOICE_REQUEST)
+    check(followUp.assistantMessage.text.contains("Reply with a number or note id."))
+    check(chatService.loadChat(chat.id).pendingInteraction != null)
+    check(noteRepository.list().first { it.id == "note-1" }.text == "Buy milk")
+    check(noteRepository.list().first { it.id == "note-2" }.text == "Buy milk for office")
 }
 
 private fun chatServiceRequiresConfirmationBeforeDeletingNote() {
@@ -464,6 +599,48 @@ private fun chatServiceRequestsChoiceBeforeDeletingAmbiguousNote() {
     check(thirdTurn.assistantMessage.kind == MessageKind.SYSTEM_EVENT)
     check(thirdTurn.assistantMessage.text.contains("delete_note removed note note-2"))
     check(noteRepository.list().map { it.id } == listOf("note-1"))
+}
+
+private fun chatServiceReportsNoMatchForUpdate() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:18:00Z"))
+    val idGenerator = SequenceIdGenerator()
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-update-miss"),
+        llmGateway = NoMatchUpdateGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val turn = chatService.sendMessage(chat.id, "Update my passport note")
+
+    check(turn.assistantMessage.kind == MessageKind.SYSTEM_EVENT)
+    check(turn.assistantMessage.text.contains("update_note found no notes"))
+    check(chatService.loadChat(chat.id).pendingInteraction == null)
+}
+
+private fun chatServiceReportsNoMatchForDelete() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:18:30Z"))
+    val idGenerator = SequenceIdGenerator()
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-delete-miss"),
+        llmGateway = NoMatchDeleteGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val turn = chatService.sendMessage(chat.id, "Delete my passport note")
+
+    check(turn.assistantMessage.kind == MessageKind.SYSTEM_EVENT)
+    check(turn.assistantMessage.text.contains("delete_note found no notes"))
+    check(chatService.loadChat(chat.id).pendingInteraction == null)
 }
 
 private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
@@ -575,19 +752,6 @@ private class UpdateNoteGateway : LlmGateway {
     }
 }
 
-private class ConfirmCreateGateway : LlmGateway {
-    override fun respond(request: LlmRequest): application.LlmOutcome {
-        return ToolCallRequest(
-            toolName = "create_note",
-            arguments = mapOf(
-                "text" to "Prefers aisle seats",
-                "tags" to "travel preference",
-                "confirmationRequired" to "true",
-            ),
-        )
-    }
-}
-
 private class AmbiguousUpdateGateway : LlmGateway {
     override fun respond(request: LlmRequest): application.LlmOutcome {
         return ToolCallRequest(
@@ -616,6 +780,41 @@ private class AmbiguousDeleteGateway : LlmGateway {
             toolName = "delete_note",
             arguments = mapOf("query" to "call mom"),
         )
+    }
+}
+
+private class NoMatchUpdateGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        return ToolCallRequest(
+            toolName = "update_note",
+            arguments = mapOf(
+                "query" to "passport",
+                "text" to "Renew passport",
+                "tags" to "travel",
+            ),
+        )
+    }
+}
+
+private class NoMatchDeleteGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        return ToolCallRequest(
+            toolName = "delete_note",
+            arguments = mapOf("query" to "passport"),
+        )
+    }
+}
+
+private class OneShotToolGateway(
+    private val initialOutcome: application.LlmOutcome,
+) : LlmGateway {
+    var callCount: Int = 0
+        private set
+
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        callCount += 1
+        check(callCount == 1) { "LLM should not be called again while resolving a pending interaction." }
+        return initialOutcome
     }
 }
 
