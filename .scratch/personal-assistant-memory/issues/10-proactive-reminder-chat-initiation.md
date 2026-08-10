@@ -1,8 +1,8 @@
-# 06 — Reminder-Origin Chat Delivery
+# 10 — Reminder-Origin Chat Delivery
 
 **What to build:** when a Reminder becomes due, `ReminderService` starts a new reminder-origin Chat, posts the first Assistant reminder message there, and closes the Reminder after it fires.
 
-**Blocked by:** 05 — Reminder Notes with Structured Time
+**Blocked by:** 09 — Reminder Notes with Structured Time
 
 **Status:** ready-for-agent
 

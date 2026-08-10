@@ -1,4 +1,4 @@
-# 09 — UI Design Implementation
+# 13 — UI Design Implementation
 
 **What to build:** implement the agreed V1 UI design across the app shell and the three primary surfaces so that Chat, Notes list, and Settings share one coherent visual system and interaction model.
 

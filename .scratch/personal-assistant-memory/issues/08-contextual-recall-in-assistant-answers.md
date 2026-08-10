@@ -1,4 +1,4 @@
-# 04 — Contextual Note Recall in Chat Answers
+# 08 — Contextual Note Recall in Chat Answers
 
 **What to build:** the Assistant uses relevant Notes in Chat answers, usually silently, but explicitly highlights important constraints, plans, and reminders when they materially affect the reply.
 

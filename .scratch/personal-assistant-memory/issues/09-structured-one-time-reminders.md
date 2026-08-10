@@ -1,4 +1,4 @@
-# 05 — Reminder Notes with Structured Time
+# 09 — Reminder Notes with Structured Time
 
 **What to build:** the user and the Assistant can create Reminders as Notes with structured Reminder Time, minimal Reminder State, and one-time behavior.
 
