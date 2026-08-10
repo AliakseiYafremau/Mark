@@ -1,5 +1,28 @@
+/.gradle/
+/.kotlin/
+/build/
 /out/
 /tmp/
-/.gradle/
-/build/
+
+# Module build outputs
+**/build/
+
+# IDE files
+/.idea/
+*.iml
+
+# Local machine configuration
 /local.properties
+
+# Android signing artifacts
+*.jks
+*.keystore
+
+# Packaged outputs
+*.apk
+*.aab
+
+# Logs and OS noise
+*.log
+.DS_Store
+Thumbs.db
