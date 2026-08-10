@@ -2,7 +2,7 @@
 
 **What to build:** the user can manually create, view, edit, and delete Notes in the Notes list, with one shared editor for create and edit, editable text and tags, and no reminder controls or reminder metadata shown in this UI slice.
 
-**Blocked by:** 01 — Foundation for Chat, Notes, and Settings, 09 — UI Design Implementation
+**Blocked by:** 01 — Foundation for Chat, Notes, and Settings, 13 — UI Design Implementation
 
 **Status:** done
 

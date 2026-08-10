@@ -1,8 +1,8 @@
-# 08 — End-to-End Trust and Reminder Hardening
+# 12 — End-to-End Trust and Reminder Hardening
 
 **What to build:** the V1 Assistant behavior is stabilized with end-to-end verification of visible Note actions, ambiguous match clarification, delete confirmation, contextual recall, and reminder-origin Chat delivery.
 
-**Blocked by:** 04 — Contextual Note Recall in Chat Answers, 06 — Reminder-Origin Chat Delivery, 07 — Settings for LLM, Theme, and Locale
+**Blocked by:** 08 — Contextual Note Recall in Chat Answers, 10 — Reminder-Origin Chat Delivery, 11 — Settings for LLM, Theme, and Locale
 
 **Status:** ready-for-agent
 
