@@ -4,8 +4,13 @@
 
 **Blocked by:** 04 — Runtime for Pending Assistant Interactions
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The Assistant can update a Note from Chat when a single target Note is clearly identified from the request and note search.
-- [ ] A successful chat-driven Note update persists to the shared Note collection without going through the manual Notes list flow.
-- [ ] Every successful chat-driven Note update is surfaced as a visible system event in the Chat history.
+- [x] The Assistant can update a Note from Chat when a single target Note is clearly identified from the request and note search.
+- [x] A successful chat-driven Note update persists to the shared Note collection without going through the manual Notes list flow.
+- [x] Every successful chat-driven Note update is surfaced as a visible system event in the Chat history.
+
+## Closure
+
+- Implemented inside the issue `03` chat-action slice instead of landing as a separate code change.
+- Verified by the clear-update application test on 2026-08-10.

@@ -90,7 +90,7 @@ Extend the chat-centered runtime so the Assistant can manage Notes through struc
 
 - This task is the first runtime slice that treats confirmation and choice as first-class Assistant interactions rather than plain assistant prose.
 - The most important architectural outcome is not only Note update and delete support, but a durable Chat interaction model that can later support more tools and more storages without changing the core user-facing contract.
-- `04 — Contextual Note Recall in Chat Answers` depends on this task, so the interaction model here should stay clean and reusable for later note-recall behavior.
+- `08 — Contextual Note Recall in Chat Answers` depends on this task, so the interaction model here should stay clean and reusable for later note-recall behavior.
 
 ## Closure
 

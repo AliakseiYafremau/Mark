@@ -4,9 +4,14 @@
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An uncertain Note create from Chat produces a visible confirmation step instead of saving immediately.
-- [ ] An uncertain Note update from Chat produces a visible confirmation step instead of updating immediately.
-- [ ] The next user message resolves the pending confirmation before any new assistant work runs.
-- [ ] After confirmation, the Note change is applied and surfaced as a visible system event in the Chat history.
+- [x] An uncertain Note create from Chat produces a visible confirmation step instead of saving immediately.
+- [x] An uncertain Note update from Chat produces a visible confirmation step instead of updating immediately.
+- [x] The next user message resolves the pending confirmation before any new assistant work runs.
+- [x] After confirmation, the Note change is applied and surfaced as a visible system event in the Chat history.
+
+## Closure
+
+- Implemented as part of the broader chat-note runtime delivered in issue `03`.
+- Verified by the `AssistantChatService` confirmation-flow tests on 2026-08-10.

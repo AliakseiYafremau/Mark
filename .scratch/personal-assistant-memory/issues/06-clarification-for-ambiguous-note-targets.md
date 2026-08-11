@@ -4,9 +4,14 @@
 
 **Blocked by:** 04 — Runtime for Pending Assistant Interactions
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] When several Notes match a requested update, the Assistant does not change anything and instead creates a visible choice step.
-- [ ] When several Notes match a requested delete, the Assistant does not delete anything and instead creates a visible choice step.
-- [ ] The next user message resolves the pending choice against the correct Note candidates before any new assistant work runs.
-- [ ] After the user chooses a target Note, the Assistant resumes the original requested action against that chosen Note.
+- [x] When several Notes match a requested update, the Assistant does not change anything and instead creates a visible choice step.
+- [x] When several Notes match a requested delete, the Assistant does not delete anything and instead creates a visible choice step.
+- [x] The next user message resolves the pending choice against the correct Note candidates before any new assistant work runs.
+- [x] After the user chooses a target Note, the Assistant resumes the original requested action against that chosen Note.
+
+## Closure
+
+- Implemented inside the issue `03` runtime expansion with generic pending choice handling.
+- Verified by the ambiguous-update and invalid-choice application tests on 2026-08-10.

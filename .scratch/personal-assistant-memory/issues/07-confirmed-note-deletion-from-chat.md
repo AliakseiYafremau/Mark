@@ -4,9 +4,14 @@
 
 **Blocked by:** 04 — Runtime for Pending Assistant Interactions, 06 — Clarification for Ambiguous Note Targets
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A clear delete request from Chat creates a visible confirmation step before any Note is removed.
-- [ ] An ambiguous delete request from Chat first goes through target clarification and only then asks for delete confirmation.
-- [ ] The Assistant deletes the Note only after explicit user confirmation.
-- [ ] A successful chat-driven Note deletion is surfaced as a visible system event in the Chat history.
+- [x] A clear delete request from Chat creates a visible confirmation step before any Note is removed.
+- [x] An ambiguous delete request from Chat first goes through target clarification and only then asks for delete confirmation.
+- [x] The Assistant deletes the Note only after explicit user confirmation.
+- [x] A successful chat-driven Note deletion is surfaced as a visible system event in the Chat history.
+
+## Closure
+
+- Implemented inside the issue `03` chat-action runtime together with pending choice and confirmation handling.
+- Verified by the delete-confirmation application tests on 2026-08-10.
