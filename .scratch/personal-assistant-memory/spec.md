@@ -66,6 +66,7 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 - `Message` includes both speaker role and message kind.
 - `Message` kind is modeled explicitly so that plain text, confirmation steps, and system-visible events can appear in the Chat history without overloading plain assistant text.
 - `AssistantChatService` is the main user-driven orchestration service. It handles Chat turns, Note recall, LLM interaction, assistant-created Note changes, clarification on ambiguous matches, and confirmation flows for destructive actions.
+- Contextual Note recall in Chat stays tool-driven in V1. The LLM decides when to call `search_notes`, and `AssistantChatService` does not prefetch Notes before that decision.
 - `NotesService` is the application boundary for the Notes list screen. It owns manual `list`, `get`, `create`, `update`, and `delete` behavior for Notes.
 - `ReminderService` is separate from `AssistantChatService`. It handles due reminders, starts a new reminder-origin Chat, posts the initial reminder message, and closes the triggering Reminder.
 - The UI must not use repositories directly. Presentation calls application services, and repositories remain behind application ports.
@@ -73,6 +74,9 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 - The external ports are `ChatRepository`, `NoteRepository`, `SettingsRepository`, `LlmGateway`, `Clock`, `IdGenerator`, and a reminder scheduling or due-reminder port.
 - Internal ports between application collaborators are intentionally deferred. The first version keeps orchestration logic inside `AssistantChatService` rather than splitting it into many internal interfaces.
 - Note lookup for chat-driven edits and deletes uses text and tags first. If multiple Notes match, the Assistant asks the user to clarify before changing anything.
+- Contextual Note recall in Chat uses the existing `search_notes` tool. Do not introduce a separate recall-only tool in V1.
+- `search_notes` matches on Note text and tags and returns the full matching Note data to the LLM as internal context.
+- Contextual Note recall is silent by default. The Assistant should not mention the fact that it searched Notes unless the remembered content materially changes the answer.
 - The Assistant may update a Note from Chat when the target Note is clear.
 - The Assistant may delete a Note from Chat only after explicit confirmation.
 - Manual Note creation, editing, and deletion happen in the Notes list screen.
@@ -96,6 +100,8 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 - The highest-value seam for task 02 stays at the application boundary around `NotesService`, with presentation tests focused only on observable Notes screen behavior such as the shared editor contract, space-separated tags, and absence of reminder controls.
 - High-value Assistant Chat tests should cover:
   - recalling relevant Notes during a Chat;
+  - using recalled Notes as internal context rather than noisy visible retrieval steps;
+  - explicitly surfacing a materially important remembered constraint or reminder in the reply;
   - staying silent about memory when it is not materially relevant;
   - visible save or update actions in Chat;
   - confirmation when a save is uncertain;

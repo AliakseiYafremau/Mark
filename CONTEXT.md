@@ -24,6 +24,10 @@ _Avoid_: Event, payload, record
 A basic memory object stored in the note collection and visible across chats. A Note may be plain reference material or may carry a Reminder Time.
 _Avoid_: Memory entry, item, record
 
+**Note Recall**:
+The Assistant's use of saved Notes while composing a Chat answer. Note Recall happens through the `search_notes` tool, stays internal by default, and is only surfaced in the reply when the remembered content materially changes the answer.
+_Avoid_: Memory dump, visible retrieval, note listing
+
 **Note Source**:
 The origin of a Note. A Note Source tells whether the Note was created by the user or by the Assistant.
 _Avoid_: Author, owner, origin

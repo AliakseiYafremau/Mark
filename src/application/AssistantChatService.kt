@@ -182,13 +182,15 @@ class AssistantChatService(
                                 arguments = outcome.arguments,
                                 result = result.result,
                             )
-                            conversation.addMessage(
-                                Message.systemEvent(
-                                    id = idGenerator.newId(),
-                                    text = result.result.summary,
-                                    createdAt = clock.now(),
-                                ),
-                            )
+                            if (result.result.visibleToUser) {
+                                conversation.addMessage(
+                                    Message.systemEvent(
+                                        id = idGenerator.newId(),
+                                        text = result.result.summary,
+                                        createdAt = clock.now(),
+                                    ),
+                                )
+                            }
                             logger.info(
                                 event = "chat.tool_call.completed",
                                 metadata = mapOf("tool_name" to outcome.toolName),

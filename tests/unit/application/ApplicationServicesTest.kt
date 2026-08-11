@@ -53,6 +53,9 @@ fun runApplicationServiceTests() {
     chatServiceRequestsChoiceBeforeDeletingAmbiguousNote()
     chatServiceReportsNoMatchForUpdate()
     chatServiceReportsNoMatchForDelete()
+    chatServiceUsesRelevantRecalledNoteInReply()
+    chatServiceSurfacesMaterialConstraintFromRecalledNote()
+    chatServiceKeepsRecallSilentForIrrelevantNotes()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
     applicationServicesEmitStructuredLogs()
     providerRoutingGatewaySupportsPreviewProvider()
@@ -681,6 +684,99 @@ private fun chatServiceReportsNoMatchForDelete() {
     check(chatService.loadChat(chat.id).pendingInteraction == null)
 }
 
+private fun chatServiceUsesRelevantRecalledNoteInReply() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:18:45Z"))
+    val idGenerator = SequenceIdGenerator()
+    noteRepository.save(
+        Note.createAssistantNote(
+            id = "note-1",
+            text = "Prefers aisle seats",
+            tags = listOf("travel", "preference"),
+            reminderTime = null,
+            now = Instant.parse("2026-08-06T09:00:00Z"),
+        ),
+    )
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-recall"),
+        llmGateway = RelevantRecallGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val turn = chatService.sendMessage(chat.id, "Book a flight for me")
+
+    check(turn.assistantMessage.kind == MessageKind.PLAIN_TEXT)
+    check(turn.assistantMessage.text.contains("aisle"))
+    check(turn.chat.messages.size == 2)
+}
+
+private fun chatServiceSurfacesMaterialConstraintFromRecalledNote() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:18:50Z"))
+    val idGenerator = SequenceIdGenerator()
+    noteRepository.save(
+        Note.createAssistantNote(
+            id = "note-1",
+            text = "When I ask for recipes, remind me that I have a nut allergy",
+            tags = listOf("recipes", "allergy"),
+            reminderTime = Instant.parse("2026-08-07T09:00:00Z"),
+            now = Instant.parse("2026-08-06T09:00:00Z"),
+        ),
+    )
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-recall-constraint"),
+        llmGateway = ConstraintRecallGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val turn = chatService.sendMessage(chat.id, "Suggest a dessert recipe")
+
+    check(turn.assistantMessage.kind == MessageKind.PLAIN_TEXT)
+    check(turn.assistantMessage.text.contains("nut allergy"))
+    check(!turn.assistantMessage.text.contains("I found a note"))
+    check(turn.chat.messages.size == 2)
+}
+
+private fun chatServiceKeepsRecallSilentForIrrelevantNotes() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:18:55Z"))
+    val idGenerator = SequenceIdGenerator()
+    noteRepository.save(
+        Note.createAssistantNote(
+            id = "note-1",
+            text = "Renew passport next spring",
+            tags = listOf("travel", "admin"),
+            reminderTime = null,
+            now = Instant.parse("2026-08-06T09:00:00Z"),
+        ),
+    )
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-recall-silent"),
+        llmGateway = IrrelevantRecallGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val turn = chatService.sendMessage(chat.id, "Say hello")
+
+    check(turn.assistantMessage.kind == MessageKind.PLAIN_TEXT)
+    check(turn.assistantMessage.text == "Hello.")
+    check(!turn.assistantMessage.text.contains("note"))
+    check(!turn.assistantMessage.text.contains("passport"))
+    check(turn.chat.messages.size == 2)
+}
+
 private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
     val repository = InMemorySettingsRepository(AppSettings.defaults())
     val service = SettingsService(repository)
@@ -1012,6 +1108,45 @@ private class NoMatchDeleteGateway : LlmGateway {
             toolName = "delete_note",
             arguments = mapOf("query" to "passport"),
         )
+    }
+}
+
+private class RelevantRecallGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        if (request.toolResults.isEmpty()) {
+            return ToolCallRequest(
+                toolName = "search_notes",
+                arguments = mapOf("query" to "travel"),
+            )
+        }
+
+        return AssistantReply("I'll look for aisle-seat options.")
+    }
+}
+
+private class ConstraintRecallGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        if (request.toolResults.isEmpty()) {
+            return ToolCallRequest(
+                toolName = "search_notes",
+                arguments = mapOf("query" to "recipes"),
+            )
+        }
+
+        return AssistantReply("Since you have a nut allergy, try a berry sorbet.")
+    }
+}
+
+private class IrrelevantRecallGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        if (request.toolResults.isEmpty()) {
+            return ToolCallRequest(
+                toolName = "search_notes",
+                arguments = mapOf("query" to "travel"),
+            )
+        }
+
+        return AssistantReply("Hello.")
     }
 }
 

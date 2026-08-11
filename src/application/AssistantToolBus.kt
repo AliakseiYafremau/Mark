@@ -129,18 +129,25 @@ class AssistantToolBus(
         val summary = if (matches.isEmpty()) {
             "search_notes found no notes for \"$query\"."
         } else {
-            matches.joinToString(
-                prefix = "search_notes found ${matches.size} note(s): ",
-                separator = "; ",
-            ) { note ->
-                "${note.id}=${note.text}"
+            buildString {
+                append("search_notes found ${matches.size} note(s)")
+                matches.forEach { note ->
+                    appendLine()
+                    append(formatSearchResult(note))
+                }
             }
         }
         logger.debug(
             event = "tool.search_notes.completed",
             metadata = mapOf("match_count" to matches.size.toString()),
         )
-        return ToolExecutionCompleted(ToolResult(toolName = "search_notes", summary = summary))
+        return ToolExecutionCompleted(
+            ToolResult(
+                toolName = "search_notes",
+                summary = summary,
+                visibleToUser = false,
+            ),
+        )
     }
 
     private fun createNote(text: String, tags: List<String>, confirmationRequired: Boolean): ToolExecutionOutcome {
@@ -351,6 +358,28 @@ class AssistantToolBus(
         return "${note.id}: ${note.text}$tags"
     }
 
+    private fun formatSearchResult(note: Note): String {
+        return buildString {
+            append("note{id=")
+            append(note.id)
+            append(", text=")
+            append(note.text)
+            append(", tags=")
+            append(note.tags.joinToString(prefix = "[", postfix = "]"))
+            append(", source=")
+            append(note.source.name)
+            append(", reminderTime=")
+            append(note.reminderTime?.toString() ?: "null")
+            append(", reminderState=")
+            append(note.reminderState.name)
+            append(", createdAt=")
+            append(note.createdAt)
+            append(", updatedAt=")
+            append(note.updatedAt)
+            append("}")
+        }
+    }
+
     private fun parseBoolean(rawValue: String?): Boolean {
         return rawValue?.trim()?.lowercase() == "true"
     }
@@ -372,6 +401,7 @@ class AssistantToolBus(
 data class ToolResult(
     val toolName: String,
     val summary: String,
+    val visibleToUser: Boolean = true,
 )
 
 sealed interface ToolExecutionOutcome
