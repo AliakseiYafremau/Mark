@@ -80,6 +80,7 @@ class AssistantChatService(
         }
 
         val toolResults = mutableListOf<ToolResult>()
+        val executedToolCalls = mutableListOf<ExecutedToolCall>()
         repeat(MAX_TOOL_CALLS) {
             when (
                 val outcome = llmGateway.respond(
@@ -89,6 +90,7 @@ class AssistantChatService(
                         latestUserMessage = userMessage,
                         availableTools = toolBus.availableTools(),
                         toolResults = toolResults.toList(),
+                        executedToolCalls = executedToolCalls.toList(),
                     ),
                 )
             ) {
@@ -99,10 +101,23 @@ class AssistantChatService(
                         createdAt = clock.now(),
                     )
                 }
+                is LlmError -> {
+                    return Message.systemEvent(
+                        id = idGenerator.newId(),
+                        text = outcome.message,
+                        createdAt = clock.now(),
+                    )
+                }
                 is ToolCallRequest -> {
                     when (val result = toolBus.execute(outcome)) {
                         is ToolExecutionCompleted -> {
                             toolResults += result.result
+                            executedToolCalls += ExecutedToolCall(
+                                toolCallId = outcome.toolCallId ?: idGenerator.newId(),
+                                toolName = outcome.toolName,
+                                arguments = outcome.arguments,
+                                result = result.result,
+                            )
                             conversation.addMessage(
                                 Message.systemEvent(
                                     id = idGenerator.newId(),

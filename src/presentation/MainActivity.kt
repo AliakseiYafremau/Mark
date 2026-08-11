@@ -58,7 +58,7 @@ class MainActivity : Activity() {
     private lateinit var noteDeleteButton: Button
     private lateinit var noteStatusText: TextView
 
-    private lateinit var providerInput: EditText
+    private lateinit var providerSpinner: Spinner
     private lateinit var modelInput: EditText
     private lateinit var apiKeyInput: EditText
     private lateinit var themeSpinner: Spinner
@@ -70,6 +70,8 @@ class MainActivity : Activity() {
     private var notes: List<Note> = emptyList()
     private var selectedChatId: String? = null
     private var selectedNoteId: String? = null
+
+    private val availableProviders = listOf("Groq")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -190,7 +192,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildSettingsScreen(): ScrollView {
-        providerInput = editText(singleLine = true)
+        providerSpinner = Spinner(this)
         modelInput = editText(singleLine = true)
         apiKeyInput = editText(singleLine = true).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -202,10 +204,15 @@ class MainActivity : Activity() {
 
         val content = verticalLayout().apply {
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            addView(providerInput)
+            addView(label().apply { text = strings.text("settings.provider") })
+            addView(providerSpinner)
+            addView(label().apply { text = strings.text("settings.model") })
             addView(modelInput)
+            addView(label().apply { text = strings.text("settings.apiKey") })
             addView(apiKeyInput)
+            addView(label().apply { text = strings.text("settings.theme") })
             addView(themeSpinner)
+            addView(label().apply { text = strings.text("settings.locale") })
             addView(localeSpinner)
             addView(settingsSaveButton)
             addView(settingsStatusText)
@@ -251,7 +258,6 @@ class MainActivity : Activity() {
         noteNewButton.text = strings.text("notes.new")
         noteSaveButton.text = strings.text("notes.save")
         noteDeleteButton.text = strings.text("notes.delete")
-        providerInput.hint = strings.text("settings.provider")
         modelInput.hint = strings.text("settings.model")
         apiKeyInput.hint = strings.text("settings.apiKey")
         settingsSaveButton.text = strings.text("settings.save")
@@ -259,7 +265,8 @@ class MainActivity : Activity() {
     }
 
     private fun refreshSettings() {
-        providerInput.setText(settings.llmConfiguration.provider)
+        providerSpinner.adapter = spinnerAdapter(availableProviders)
+        providerSpinner.setSelection(providerSelection(settings.llmConfiguration.provider))
         modelInput.setText(settings.llmConfiguration.model)
         apiKeyInput.setText(settings.llmConfiguration.apiKey)
 
@@ -398,7 +405,7 @@ class MainActivity : Activity() {
 
     private fun saveSettings() {
         settings = container.settingsService.save(
-            provider = providerInput.text.toString(),
+            provider = selectedProvider(),
             model = modelInput.text.toString(),
             apiKey = apiKeyInput.text.toString(),
             theme = when (themeSpinner.selectedItemPosition) {
@@ -454,6 +461,15 @@ class MainActivity : Activity() {
 
     private fun parseManualTags(tagsText: String): List<String> {
         return tagsText.split(Regex("\\s+")).filter { it.isNotBlank() }
+    }
+
+    private fun selectedProvider(): String {
+        return availableProviders.getOrElse(providerSpinner.selectedItemPosition) { availableProviders.first() }
+    }
+
+    private fun providerSelection(savedProvider: String): Int {
+        val savedIndex = availableProviders.indexOfFirst { it.equals(savedProvider, ignoreCase = true) }
+        return if (savedIndex >= 0) savedIndex else 0
     }
 
     private fun applyTheme() {

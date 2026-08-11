@@ -3,8 +3,10 @@ package app
 import adapters.FileBackedChatRepository
 import adapters.FileBackedNoteRepository
 import adapters.FileBackedSettingsRepository
+import adapters.GroqLlmGateway
 import adapters.LocalPreviewLlmGateway
 import adapters.ObjectFileStore
+import adapters.ProviderRoutingLlmGateway
 import adapters.SystemClock
 import adapters.UuidGenerator
 import adapters.defaultDataDirectory
@@ -26,7 +28,12 @@ class AppBootstrap(private val dataDirectory: Path = defaultDataDirectory()) {
             assistantChatService = AssistantChatService(
                 chatRepository = FileBackedChatRepository(store),
                 settingsRepository = settingsRepository,
-                llmGateway = LocalPreviewLlmGateway(),
+                llmGateway = ProviderRoutingLlmGateway(
+                    providers = listOf(
+                        GroqLlmGateway(),
+                        LocalPreviewLlmGateway(),
+                    ),
+                ),
                 toolBus = AssistantToolBus(
                     noteRepository = noteRepository,
                     clock = clock,

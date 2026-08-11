@@ -1,5 +1,9 @@
 package tests.unit.application
 
+import adapters.GroqLlmGateway
+import adapters.JsonHttpTransport
+import adapters.LocalPreviewLlmGateway
+import adapters.ProviderRoutingLlmGateway
 import application.AssistantChatService
 import application.AssistantReply
 import application.AssistantToolBus
@@ -46,6 +50,10 @@ fun runApplicationServiceTests() {
     chatServiceReportsNoMatchForUpdate()
     chatServiceReportsNoMatchForDelete()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
+    providerRoutingGatewaySupportsPreviewProvider()
+    providerRoutingGatewayReportsUnsupportedProvider()
+    groqGatewayParsesPlainAssistantReply()
+    groqGatewayParsesToolCallResponse()
 }
 
 private fun notesCrudPersistsAndUpdatesReminderState() {
@@ -660,6 +668,128 @@ private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
     check(service.load().llmConfiguration.provider == "Anthropic")
 }
 
+private fun providerRoutingGatewaySupportsPreviewProvider() {
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = InMemorySettingsRepository(
+            AppSettings.create(
+                llmConfiguration = LlmConfiguration.create("Preview", "local", "unused"),
+                theme = AppTheme.DARK,
+                locale = AppLocale.ENGLISH,
+            ),
+        ),
+        llmGateway = ProviderRoutingLlmGateway(listOf(LocalPreviewLlmGateway())),
+        toolBus = AssistantToolBus(InMemoryNoteRepository(), FixedClock(Instant.parse("2026-08-06T09:19:00Z")), SequenceIdGenerator()),
+        clock = FixedClock(Instant.parse("2026-08-06T09:19:00Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val chat = chatService.listChats().single()
+    val turn = chatService.sendMessage(chat.id, "Hello from preview")
+
+    check(turn.assistantMessage.kind == MessageKind.PLAIN_TEXT)
+    check(turn.assistantMessage.text.contains("Preview/local"))
+}
+
+private fun providerRoutingGatewayReportsUnsupportedProvider() {
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = InMemorySettingsRepository(
+            AppSettings.create(
+                llmConfiguration = LlmConfiguration.create("Anthropic", "claude-test", "secret"),
+                theme = AppTheme.DARK,
+                locale = AppLocale.ENGLISH,
+            ),
+        ),
+        llmGateway = ProviderRoutingLlmGateway(listOf(LocalPreviewLlmGateway())),
+        toolBus = AssistantToolBus(InMemoryNoteRepository(), FixedClock(Instant.parse("2026-08-06T09:19:30Z")), SequenceIdGenerator()),
+        clock = FixedClock(Instant.parse("2026-08-06T09:19:30Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val chat = chatService.listChats().single()
+    val turn = chatService.sendMessage(chat.id, "Hello from unsupported provider")
+
+    check(turn.assistantMessage.kind == MessageKind.SYSTEM_EVENT)
+    check(turn.assistantMessage.text.contains("Unsupported provider"))
+    check(turn.assistantMessage.text.contains("Anthropic"))
+    check(!turn.assistantMessage.text.contains("Preview"))
+}
+
+private fun groqGatewayParsesPlainAssistantReply() {
+    val transport = RecordingTransport(
+        """
+        {
+          "choices": [
+            {
+              "message": {
+                "content": "Hello from Groq"
+              }
+            }
+          ]
+        }
+        """.trimIndent(),
+    )
+
+    val outcome = GroqLlmGateway(transport = transport).respond(
+        request = LlmRequest(
+            configuration = LlmConfiguration.create("Groq", "llama-3.3-70b-versatile", "secret"),
+            conversation = Chat.createUserStartedChat("chat-1", "2026-08-06 09:20", Instant.parse("2026-08-06T09:20:00Z")),
+            latestUserMessage = "Hello",
+            availableTools = emptyList(),
+            toolResults = emptyList(),
+            executedToolCalls = emptyList(),
+        ),
+    )
+
+    check(outcome is AssistantReply)
+    check(outcome.text == "Hello from Groq")
+    check(transport.lastBody!!.contains("\"parallel_tool_calls\":false"))
+}
+
+private fun groqGatewayParsesToolCallResponse() {
+    val transport = RecordingTransport(
+        """
+        {
+          "choices": [
+            {
+              "message": {
+                "tool_calls": [
+                  {
+                    "id": "call_123",
+                    "type": "function",
+                    "function": {
+                      "name": "create_note",
+                      "arguments": "{\"text\":\"Buy milk\",\"tags\":\"shopping errands\",\"confirmationRequired\":true}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+        """.trimIndent(),
+    )
+
+    val outcome = GroqLlmGateway(transport = transport).respond(
+        request = LlmRequest(
+            configuration = LlmConfiguration.create("Groq", "llama-3.3-70b-versatile", "secret"),
+            conversation = Chat.createUserStartedChat("chat-1", "2026-08-06 09:21", Instant.parse("2026-08-06T09:21:00Z")),
+            latestUserMessage = "Remember milk",
+            availableTools = emptyList(),
+            toolResults = emptyList(),
+            executedToolCalls = emptyList(),
+        ),
+    )
+
+    check(outcome is ToolCallRequest)
+    check(outcome.toolName == "create_note")
+    check(outcome.toolCallId == "call_123")
+    check(outcome.arguments["text"] == "Buy milk")
+    check(outcome.arguments["tags"] == "shopping errands")
+    check(outcome.arguments["confirmationRequired"] == "true")
+}
+
 private class InMemoryChatRepository : ChatRepository {
     private val chats = linkedMapOf<String, Chat>()
 
@@ -815,6 +945,20 @@ private class OneShotToolGateway(
         callCount += 1
         check(callCount == 1) { "LLM should not be called again while resolving a pending interaction." }
         return initialOutcome
+    }
+}
+
+private class RecordingTransport(
+    private val responseBody: String,
+) : JsonHttpTransport {
+    var lastBody: String? = null
+        private set
+
+    override fun postJson(url: String, apiKey: String, body: String): String {
+        lastBody = body
+        check(url.contains("groq.com"))
+        check(apiKey == "secret")
+        return responseBody
     }
 }
 

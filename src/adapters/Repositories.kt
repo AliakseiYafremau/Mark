@@ -2,10 +2,7 @@ package adapters
 
 import application.ChatRepository
 import application.Clock
-import application.AssistantReply
 import application.IdGenerator
-import application.LlmGateway
-import application.LlmRequest
 import application.NoteRepository
 import application.SettingsRepository
 import domain.AppSettings
@@ -72,19 +69,6 @@ class SystemClock : Clock {
 class UuidGenerator : IdGenerator {
     override fun newId(): String {
         return UUID.randomUUID().toString()
-    }
-}
-
-class LocalPreviewLlmGateway : LlmGateway {
-    override fun respond(request: LlmRequest): AssistantReply {
-        val note = if (request.conversation.messages.size <= 1) "first turn" else "continuing chat"
-        val summary = request.toolResults.lastOrNull()?.summary
-        val text = if (summary != null) {
-            "[tool result via ${request.configuration.provider}/${request.configuration.model}] $summary"
-        } else {
-            "[$note via ${request.configuration.provider}/${request.configuration.model}] You said: ${request.latestUserMessage}"
-        }
-        return AssistantReply(text)
     }
 }
 

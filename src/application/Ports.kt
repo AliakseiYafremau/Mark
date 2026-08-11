@@ -40,6 +40,7 @@ data class LlmRequest(
     val latestUserMessage: String,
     val availableTools: List<LlmToolSpecification>,
     val toolResults: List<ToolResult>,
+    val executedToolCalls: List<ExecutedToolCall>,
 )
 
 data class LlmToolSpecification(
@@ -58,7 +59,17 @@ sealed interface LlmOutcome
 
 data class AssistantReply(val text: String) : LlmOutcome
 
+data class LlmError(val message: String) : LlmOutcome
+
 data class ToolCallRequest(
     val toolName: String,
     val arguments: Map<String, String>,
+    val toolCallId: String? = null,
 ) : LlmOutcome
+
+data class ExecutedToolCall(
+    val toolCallId: String,
+    val toolName: String,
+    val arguments: Map<String, String>,
+    val result: ToolResult,
+)
