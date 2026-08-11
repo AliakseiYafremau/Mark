@@ -363,11 +363,30 @@ class MainActivity : Activity() {
         if (text.isBlank()) {
             return
         }
+        setChatSending(enabled = false)
+        Thread {
+            try {
+                val result = container.assistantChatService.sendMessage(chatId, text)
+                runOnUiThread {
+                    chatMessageInput.setText("")
+                    refreshChats()
+                    renderChat(result.chat)
+                    setChatSending(enabled = true)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    setChatSending(enabled = true)
+                    toast(error.message ?: "Failed to send message.")
+                }
+            }
+        }.start()
+    }
 
-        val result = container.assistantChatService.sendMessage(chatId, text)
-        chatMessageInput.setText("")
-        refreshChats()
-        renderChat(result.chat)
+    private fun setChatSending(enabled: Boolean) {
+        chatSendButton.isEnabled = enabled
+        chatMessageInput.isEnabled = enabled
+        chatCreateButton.isEnabled = enabled
+        chatListView.isEnabled = enabled
     }
 
     private fun saveNote() {
