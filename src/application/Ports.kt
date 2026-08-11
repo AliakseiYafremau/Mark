@@ -34,6 +34,37 @@ interface IdGenerator {
     fun newId(): String
 }
 
+enum class LogLevel {
+    DEBUG,
+    INFO,
+    WARN,
+    ERROR,
+}
+
+interface AppLogger {
+    fun log(level: LogLevel, event: String, metadata: Map<String, String> = emptyMap(), error: Throwable? = null)
+
+    fun debug(event: String, metadata: Map<String, String> = emptyMap()) {
+        log(LogLevel.DEBUG, event, metadata)
+    }
+
+    fun info(event: String, metadata: Map<String, String> = emptyMap()) {
+        log(LogLevel.INFO, event, metadata)
+    }
+
+    fun warn(event: String, metadata: Map<String, String> = emptyMap(), error: Throwable? = null) {
+        log(LogLevel.WARN, event, metadata, error)
+    }
+
+    fun error(event: String, metadata: Map<String, String> = emptyMap(), error: Throwable? = null) {
+        log(LogLevel.ERROR, event, metadata, error)
+    }
+}
+
+object NoOpAppLogger : AppLogger {
+    override fun log(level: LogLevel, event: String, metadata: Map<String, String>, error: Throwable?) = Unit
+}
+
 data class LlmRequest(
     val configuration: LlmConfiguration,
     val conversation: Chat,

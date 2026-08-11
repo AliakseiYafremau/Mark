@@ -46,3 +46,7 @@ The repo uses the default canonical triage labels. See `docs/agents/triage-label
 ### Domain docs
 
 This repo is configured as a single-context repo with `CONTEXT.md` at the root and ADRs under `docs/adr/`. See `docs/agents/domain.md`.
+
+### Engineering docs
+
+- Logging guidance lives in `docs/agents/logging.md`.

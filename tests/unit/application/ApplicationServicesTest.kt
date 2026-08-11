@@ -7,12 +7,15 @@ import adapters.ProviderRoutingLlmGateway
 import application.AssistantChatService
 import application.AssistantReply
 import application.AssistantToolBus
+import application.AppLogger
 import application.ChatRepository
 import application.Clock
 import application.IdGenerator
 import application.LlmGateway
+import application.LogLevel
 import application.LlmRequest
 import application.NoteRepository
+import application.NoOpAppLogger
 import application.NotesService
 import application.SettingsRepository
 import application.SettingsService
@@ -51,6 +54,7 @@ fun runApplicationServiceTests() {
     chatServiceReportsNoMatchForUpdate()
     chatServiceReportsNoMatchForDelete()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
+    applicationServicesEmitStructuredLogs()
     providerRoutingGatewaySupportsPreviewProvider()
     providerRoutingGatewayReportsUnsupportedProvider()
     groqGatewayParsesPlainAssistantReply()
@@ -694,6 +698,37 @@ private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
     check(service.load().llmConfiguration.provider == "Anthropic")
 }
 
+private fun applicationServicesEmitStructuredLogs() {
+    val logger = RecordingLogger()
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:22:00Z"))
+    val idGenerator = SequenceIdGenerator()
+    val notesService = NotesService(noteRepository, clock, idGenerator, logger)
+    val settingsService = SettingsService(InMemorySettingsRepository(AppSettings.defaults()), logger)
+    val chatService = AssistantChatService(
+        chatRepository = InMemoryChatRepository(),
+        settingsRepository = configuredSettingsRepository("gpt-logs"),
+        llmGateway = PreviewGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator, logger),
+        clock = clock,
+        idGenerator = idGenerator,
+        logger = logger,
+    )
+
+    val note = notesService.createNote("Inspect logs", listOf("debug"), null)
+    notesService.updateNote(note.id, "Inspect structured logs", listOf("debug", "flow"), null)
+    settingsService.save("Preview", "local", "", AppTheme.DARK, AppLocale.ENGLISH)
+    val chat = chatService.listChats().single()
+    chatService.sendMessage(chat.id, "hello")
+
+    check(logger.hasEvent("notes.create.completed"))
+    check(logger.hasEvent("notes.update.completed"))
+    check(logger.hasEvent("settings.save.completed"))
+    check(logger.hasEvent("chat.send.started"))
+    check(logger.hasEvent("chat.send.completed"))
+    check(logger.entries.none { entry -> entry.metadata.values.any { it.contains("Inspect") || it.contains("hello") } })
+}
+
 private fun providerRoutingGatewaySupportsPreviewProvider() {
     val chatService = AssistantChatService(
         chatRepository = InMemoryChatRepository(),
@@ -873,6 +908,25 @@ private class PreviewGateway : LlmGateway {
         return AssistantReply("[${request.configuration.provider}/${request.configuration.model}] ${request.latestUserMessage}")
     }
 }
+
+private class RecordingLogger : AppLogger {
+    val entries = mutableListOf<LogEntry>()
+
+    override fun log(level: LogLevel, event: String, metadata: Map<String, String>, error: Throwable?) {
+        entries += LogEntry(level, event, metadata, error)
+    }
+
+    fun hasEvent(event: String): Boolean {
+        return entries.any { it.event == event }
+    }
+}
+
+private data class LogEntry(
+    val level: LogLevel,
+    val event: String,
+    val metadata: Map<String, String>,
+    val error: Throwable?,
+)
 
 private class ToolCallingGateway : LlmGateway {
     override fun respond(request: LlmRequest): application.LlmOutcome {

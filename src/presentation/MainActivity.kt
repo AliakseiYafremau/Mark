@@ -2,6 +2,7 @@ package presentation
 
 import android.app.Activity
 import android.graphics.Color
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
@@ -18,6 +19,8 @@ import android.widget.TextView
 import android.widget.Toast
 import app.AppBootstrap
 import app.AppContainer
+import app.defaultAppLogger
+import application.LogLevel
 import domain.AppLocale
 import domain.AppSettings
 import domain.AppTheme
@@ -75,7 +78,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        container = AppBootstrap(resolveDataDirectory()).createContainer()
+        container = AppBootstrap(
+            dataDirectory = resolveDataDirectory(),
+            logger = defaultAppLogger(resolveLogLevel()),
+        ).createContainer()
         settings = container.settingsService.load()
         strings = Strings(settings.locale)
         rootView = buildRootView()
@@ -86,6 +92,11 @@ class MainActivity : Activity() {
 
     private fun resolveDataDirectory(): Path {
         return filesDir.toPath().resolve("personal-assistant-memory")
+    }
+
+    private fun resolveLogLevel(): LogLevel {
+        val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        return if (isDebuggable) LogLevel.DEBUG else LogLevel.WARN
     }
 
     private fun buildRootView(): LinearLayout {

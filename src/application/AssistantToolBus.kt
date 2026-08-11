@@ -12,6 +12,7 @@ class AssistantToolBus(
     private val noteRepository: NoteRepository,
     private val clock: Clock,
     private val idGenerator: IdGenerator,
+    private val logger: AppLogger = NoOpAppLogger,
 ) {
     fun availableTools(): List<LlmToolSpecification> {
         return listOf(
@@ -68,6 +69,14 @@ class AssistantToolBus(
     }
 
     fun execute(call: ToolCallRequest): ToolExecutionOutcome {
+        logger.info(
+            event = "tool.execute.requested",
+            metadata = mapOf(
+                "tool_name" to call.toolName,
+                "argument_count" to call.arguments.size.toString(),
+                "tool_call_id_present" to (call.toolCallId != null).toString(),
+            ),
+        )
         return when (call.toolName) {
             "search_notes" -> searchNotes(requiredArgument(call.arguments, "query"))
             "create_note" -> createNote(
@@ -93,6 +102,10 @@ class AssistantToolBus(
     }
 
     fun execute(action: ProposedAction): ToolResult {
+        logger.info(
+            event = "tool.action.executed",
+            metadata = mapOf("action_type" to action::class.simpleName.orEmpty()),
+        )
         return when (action) {
             is CreateNoteAction -> saveCreatedNote(action.text, action.tags, action.reminderTime)
             is UpdateNoteAction -> saveUpdatedNote(action.noteId, action.text, action.tags, action.reminderTime)
@@ -123,12 +136,20 @@ class AssistantToolBus(
                 "${note.id}=${note.text}"
             }
         }
+        logger.debug(
+            event = "tool.search_notes.completed",
+            metadata = mapOf("match_count" to matches.size.toString()),
+        )
         return ToolExecutionCompleted(ToolResult(toolName = "search_notes", summary = summary))
     }
 
     private fun createNote(text: String, tags: List<String>, confirmationRequired: Boolean): ToolExecutionOutcome {
         val action = CreateNoteAction(text = text, tags = tags, reminderTime = null)
         if (confirmationRequired) {
+            logger.info(
+                event = "tool.create_note.confirmation_required",
+                metadata = mapOf("tag_count" to tags.size.toString()),
+            )
             return ToolExecutionConfirmationRequired(
                 action = action,
                 prompt = "Save this note?\n$text",
@@ -145,10 +166,18 @@ class AssistantToolBus(
     ): ToolExecutionOutcome {
         val matches = findMatchingNotes(query.trim().lowercase())
         if (matches.isEmpty()) {
+            logger.warn(
+                event = "tool.update_note.no_match",
+                metadata = mapOf("query_present" to query.isNotBlank().toString()),
+            )
             return ToolExecutionFailed("update_note found no notes for \"$query\".")
         }
 
         if (matches.size > 1) {
+            logger.info(
+                event = "tool.update_note.choice_required",
+                metadata = mapOf("match_count" to matches.size.toString()),
+            )
             return ToolExecutionChoiceRequired(
                 prompt = "Which note should I update?",
                 options = matches.map { note ->
@@ -179,6 +208,10 @@ class AssistantToolBus(
             reminderTime = note.reminderTime,
         )
         if (confirmationRequired) {
+            logger.info(
+                event = "tool.update_note.confirmation_required",
+                metadata = mapOf("note_id" to note.id),
+            )
             return ToolExecutionConfirmationRequired(
                 action = action,
                 prompt = "Update this note?\n${describeNote(note)}\nNew text: $text",
@@ -190,10 +223,18 @@ class AssistantToolBus(
     private fun deleteNote(query: String): ToolExecutionOutcome {
         val matches = findMatchingNotes(query.trim().lowercase())
         if (matches.isEmpty()) {
+            logger.warn(
+                event = "tool.delete_note.no_match",
+                metadata = mapOf("query_present" to query.isNotBlank().toString()),
+            )
             return ToolExecutionFailed("delete_note found no notes for \"$query\".")
         }
 
         if (matches.size > 1) {
+            logger.info(
+                event = "tool.delete_note.choice_required",
+                metadata = mapOf("match_count" to matches.size.toString()),
+            )
             return ToolExecutionChoiceRequired(
                 prompt = "Which note should I delete?",
                 options = matches.map { note ->
@@ -208,6 +249,10 @@ class AssistantToolBus(
         }
 
         val note = matches.single()
+        logger.info(
+            event = "tool.delete_note.confirmation_required",
+            metadata = mapOf("note_id" to note.id),
+        )
         return ToolExecutionConfirmationRequired(
             action = DeleteNoteAction(note.id),
             prompt = "Delete this note?\n${describeNote(note)}",
@@ -223,6 +268,14 @@ class AssistantToolBus(
             now = clock.now(),
         )
         noteRepository.save(note)
+        logger.info(
+            event = if (reminderTime == null) "tool.create_note.completed" else "tool.create_reminder.completed",
+            metadata = mapOf(
+                "note_id" to note.id,
+                "tag_count" to note.tags.size.toString(),
+                "has_reminder" to (reminderTime != null).toString(),
+            ),
+        )
         return ToolResult(
             toolName = if (reminderTime == null) "create_note" else "create_reminder",
             summary = if (reminderTime == null) {
@@ -242,6 +295,14 @@ class AssistantToolBus(
             now = clock.now(),
         )
         noteRepository.save(note)
+        logger.info(
+            event = "tool.update_note.completed",
+            metadata = mapOf(
+                "note_id" to note.id,
+                "tag_count" to note.tags.size.toString(),
+                "has_reminder" to (note.reminderTime != null).toString(),
+            ),
+        )
         return ToolResult(
             toolName = "update_note",
             summary = "update_note updated note ${note.id}: ${note.text}",
@@ -261,6 +322,10 @@ class AssistantToolBus(
             now = clock.now(),
         )
         noteRepository.save(existingNote)
+        logger.info(
+            event = "tool.close_reminder.completed",
+            metadata = mapOf("note_id" to noteId),
+        )
         return ToolExecutionCompleted(
             ToolResult(
                 toolName = "close_reminder",

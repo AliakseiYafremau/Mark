@@ -1,9 +1,11 @@
 package adapters
 
 import application.AssistantReply
+import application.AppLogger
 import application.ExecutedToolCall
 import application.LlmError
 import application.LlmGateway
+import application.NoOpAppLogger
 import application.LlmOutcome
 import application.LlmRequest
 import application.LlmToolSpecification
@@ -19,12 +21,23 @@ import java.nio.charset.StandardCharsets
 
 class ProviderRoutingLlmGateway(
     private val providers: List<ProviderLlmGateway>,
+    private val logger: AppLogger = NoOpAppLogger,
 ) : LlmGateway {
     override fun respond(request: LlmRequest): LlmOutcome {
         val provider = providers.firstOrNull { it.supports(request.configuration.provider) }
-            ?: return LlmError(
-                "Unsupported provider \"${request.configuration.provider}\". Update the provider selection in Settings.",
-            )
+            ?: run {
+                logger.warn(
+                    event = "llm.provider.unsupported",
+                    metadata = mapOf("provider" to request.configuration.provider),
+                )
+                return LlmError(
+                    "Unsupported provider \"${request.configuration.provider}\". Update the provider selection in Settings.",
+                )
+            }
+        logger.debug(
+            event = "llm.provider.routed",
+            metadata = mapOf("provider" to request.configuration.provider),
+        )
         return provider.respond(request)
     }
 }
@@ -34,13 +47,22 @@ interface ProviderLlmGateway {
     fun respond(request: LlmRequest): LlmOutcome
 }
 
-class LocalPreviewLlmGateway : ProviderLlmGateway {
+class LocalPreviewLlmGateway(
+    private val logger: AppLogger = NoOpAppLogger,
+) : ProviderLlmGateway {
     override fun supports(provider: String): Boolean {
         return provider.equals("preview", ignoreCase = true) ||
             provider.equals("local-preview", ignoreCase = true)
     }
 
     override fun respond(request: LlmRequest): AssistantReply {
+        logger.debug(
+            event = "llm.preview.reply.completed",
+            metadata = mapOf(
+                "provider" to request.configuration.provider,
+                "tool_result_count" to request.toolResults.size.toString(),
+            ),
+        )
         val note = if (request.conversation.messages.size <= 1) "first turn" else "continuing chat"
         val summary = request.toolResults.lastOrNull()?.summary
         val text = if (summary != null) {
@@ -55,12 +77,21 @@ class LocalPreviewLlmGateway : ProviderLlmGateway {
 class GroqLlmGateway(
     private val transport: JsonHttpTransport = HttpUrlConnectionTransport(),
     private val endpoint: String = DEFAULT_ENDPOINT,
+    private val logger: AppLogger = NoOpAppLogger,
 ) : ProviderLlmGateway {
     override fun supports(provider: String): Boolean {
         return provider.equals("groq", ignoreCase = true)
     }
 
     override fun respond(request: LlmRequest): LlmOutcome {
+        logger.info(
+            event = "llm.groq.request.started",
+            metadata = mapOf(
+                "model" to request.configuration.model,
+                "message_count" to request.conversation.messages.size.toString(),
+                "tool_count" to request.availableTools.size.toString(),
+            ),
+        )
         return try {
             val responseBody = transport.postJson(
                 url = endpoint,
@@ -69,6 +100,11 @@ class GroqLlmGateway(
             )
             parseResponse(responseBody)
         } catch (error: Exception) {
+            logger.error(
+                event = "llm.groq.request.failed",
+                metadata = mapOf("model" to request.configuration.model),
+                error = error,
+            )
             LlmError("Groq request failed: ${error.message ?: error::class.simpleName.orEmpty()}")
         }
     }
@@ -198,6 +234,7 @@ class GroqLlmGateway(
         val root = JsonParser(responseBody).parseObject()
         val choices = root.array("choices")
         if (choices.isEmpty()) {
+            logger.warn(event = "llm.groq.response.empty_choices")
             return LlmError("Groq returned no choices.")
         }
 
@@ -206,12 +243,14 @@ class GroqLlmGateway(
         val toolCalls = message.arrayOrEmpty("tool_calls")
         if (toolCalls.isNotEmpty()) {
             if (toolCalls.size > 1) {
+                logger.warn(event = "llm.groq.response.multiple_tool_calls", metadata = mapOf("tool_call_count" to toolCalls.size.toString()))
                 return LlmError("Groq returned multiple tool calls, but this runtime supports one per turn.")
             }
 
             val toolCall = toolCalls.single().asObject()
             val function = toolCall.objectValue("function")
             val arguments = function.string("arguments")
+            logger.info(event = "llm.groq.response.tool_call", metadata = mapOf("tool_name" to function.string("name")))
             return ToolCallRequest(
                 toolName = function.string("name"),
                 arguments = parseFunctionArguments(arguments),
@@ -221,9 +260,11 @@ class GroqLlmGateway(
 
         val content = message.optionalString("content")?.trim().orEmpty()
         if (content.isBlank()) {
+            logger.warn(event = "llm.groq.response.empty_content")
             return LlmError("Groq returned an empty assistant response.")
         }
 
+        logger.info(event = "llm.groq.response.assistant_reply")
         return AssistantReply(content)
     }
 

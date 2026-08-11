@@ -18,17 +18,27 @@ class AssistantChatService(
     private val toolBus: AssistantToolBus,
     private val clock: Clock,
     private val idGenerator: IdGenerator,
+    private val logger: AppLogger = NoOpAppLogger,
 ) {
     private val chatTitleFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
     fun listChats(): List<Chat> {
         val existingChats = chatRepository.list().sortedByDescending { it.updatedAt }
+        logger.debug(
+            event = "chat.list.completed",
+            metadata = mapOf("chat_count" to existingChats.size.toString()),
+        )
         return if (existingChats.isNotEmpty()) existingChats else listOf(createChat())
     }
 
     fun loadChat(chatId: String): Chat {
-        return chatRepository.list().firstOrNull { it.id == chatId }
-            ?: throw NoSuchElementException("Chat $chatId was not found.")
+        val chat = chatRepository.list().firstOrNull { it.id == chatId }
+        if (chat == null) {
+            logger.warn(event = "chat.load.failed", metadata = mapOf("chat_id" to chatId))
+            throw NoSuchElementException("Chat $chatId was not found.")
+        }
+        logger.debug(event = "chat.load.completed", metadata = mapOf("chat_id" to chatId))
+        return chat
     }
 
     fun createChat(): Chat {
@@ -41,10 +51,24 @@ class AssistantChatService(
             now = now,
         )
         chatRepository.save(chat)
+        logger.info(
+            event = "chat.create.completed",
+            metadata = mapOf(
+                "chat_id" to chat.id,
+                "title_suffix_applied" to chat.title.contains(" (").toString(),
+            ),
+        )
         return chat
     }
 
     fun sendMessage(chatId: String, text: String): ChatTurnResult {
+        logger.info(
+            event = "chat.send.started",
+            metadata = mapOf(
+                "chat_id" to chatId,
+                "message_present" to text.isNotBlank().toString(),
+            ),
+        )
         val existingChat = loadChat(chatId)
         val now = clock.now()
         val userMessage = Message.userPlainText(
@@ -58,12 +82,25 @@ class AssistantChatService(
         existingChat.addMessage(assistantMessage)
 
         chatRepository.save(existingChat)
+        logger.info(
+            event = "chat.send.completed",
+            metadata = mapOf(
+                "chat_id" to chatId,
+                "assistant_role" to assistantMessage.role.name,
+                "assistant_kind" to assistantMessage.kind.name,
+                "message_count" to existingChat.messages.size.toString(),
+            ),
+        )
         return ChatTurnResult(existingChat, assistantMessage)
     }
 
     private fun resolveTurn(settings: AppSettings, conversation: Chat, userMessage: String): Message {
         val pendingInteraction = conversation.pendingInteraction
         if (pendingInteraction != null) {
+            logger.debug(
+                event = "chat.pending_interaction.resolved",
+                metadata = mapOf("pending_type" to pendingInteraction::class.simpleName.orEmpty()),
+            )
             return resolvePendingInteraction(conversation, pendingInteraction, userMessage)
         }
         return createAssistantMessage(settings, conversation, userMessage)
@@ -72,6 +109,10 @@ class AssistantChatService(
     private fun createAssistantMessage(settings: AppSettings, conversation: Chat, userMessage: String): Message {
         val configuration = settings.llmConfiguration
         if (!configuration.isComplete()) {
+            logger.warn(
+                event = "chat.configuration.incomplete",
+                metadata = mapOf("provider" to configuration.provider),
+            )
             return Message.systemEvent(
                 id = idGenerator.newId(),
                 text = "Save a provider and complete its required settings before assistant interactions.",
@@ -82,6 +123,14 @@ class AssistantChatService(
         val toolResults = mutableListOf<ToolResult>()
         val executedToolCalls = mutableListOf<ExecutedToolCall>()
         repeat(MAX_TOOL_CALLS) {
+            logger.debug(
+                event = "chat.llm.turn_iteration.started",
+                metadata = mapOf(
+                    "iteration" to (it + 1).toString(),
+                    "tool_result_count" to toolResults.size.toString(),
+                    "executed_tool_call_count" to executedToolCalls.size.toString(),
+                ),
+            )
             when (
                 val outcome = llmGateway.respond(
                     LlmRequest(
@@ -95,6 +144,10 @@ class AssistantChatService(
                 )
             ) {
                 is AssistantReply -> {
+                    logger.info(
+                        event = "chat.llm.reply.completed",
+                        metadata = mapOf("iteration" to (it + 1).toString()),
+                    )
                     return Message.assistantPlainText(
                         id = idGenerator.newId(),
                         text = outcome.text,
@@ -102,6 +155,10 @@ class AssistantChatService(
                     )
                 }
                 is LlmError -> {
+                    logger.warn(
+                        event = "chat.llm.reply.failed",
+                        metadata = mapOf("iteration" to (it + 1).toString()),
+                    )
                     return Message.systemEvent(
                         id = idGenerator.newId(),
                         text = outcome.message,
@@ -109,6 +166,13 @@ class AssistantChatService(
                     )
                 }
                 is ToolCallRequest -> {
+                    logger.info(
+                        event = "chat.tool_call.received",
+                        metadata = mapOf(
+                            "iteration" to (it + 1).toString(),
+                            "tool_name" to outcome.toolName,
+                        ),
+                    )
                     when (val result = toolBus.execute(outcome)) {
                         is ToolExecutionCompleted -> {
                             toolResults += result.result
@@ -125,8 +189,16 @@ class AssistantChatService(
                                     createdAt = clock.now(),
                                 ),
                             )
+                            logger.info(
+                                event = "chat.tool_call.completed",
+                                metadata = mapOf("tool_name" to outcome.toolName),
+                            )
                         }
                         is ToolExecutionConfirmationRequired -> {
+                            logger.info(
+                                event = "chat.tool_call.confirmation_required",
+                                metadata = mapOf("tool_name" to outcome.toolName),
+                            )
                             conversation.awaitConfirmation(result.action, result.prompt)
                             return Message.assistantConfirmation(
                                 id = idGenerator.newId(),
@@ -135,6 +207,13 @@ class AssistantChatService(
                             )
                         }
                         is ToolExecutionChoiceRequired -> {
+                            logger.info(
+                                event = "chat.tool_call.choice_required",
+                                metadata = mapOf(
+                                    "tool_name" to outcome.toolName,
+                                    "option_count" to result.options.size.toString(),
+                                ),
+                            )
                             conversation.awaitChoice(result.prompt, result.options)
                             return Message.assistantChoiceRequest(
                                 id = idGenerator.newId(),
@@ -143,6 +222,10 @@ class AssistantChatService(
                             )
                         }
                         is ToolExecutionFailed -> {
+                            logger.warn(
+                                event = "chat.tool_call.failed",
+                                metadata = mapOf("tool_name" to outcome.toolName),
+                            )
                             return Message.systemEvent(
                                 id = idGenerator.newId(),
                                 text = result.message,
@@ -154,6 +237,7 @@ class AssistantChatService(
             }
         }
 
+        logger.warn(event = "chat.tool_call.limit_reached", metadata = mapOf("limit" to MAX_TOOL_CALLS.toString()))
         return Message.systemEvent(
             id = idGenerator.newId(),
             text = "Assistant reached the tool call limit for this turn.",
@@ -181,6 +265,7 @@ class AssistantChatService(
             isAffirmative(userMessage) -> {
                 conversation.clearPendingInteraction()
                 val result = toolBus.execute(pendingConfirmation.action)
+                logger.info(event = "chat.confirmation.accepted")
                 Message.systemEvent(
                     id = idGenerator.newId(),
                     text = result.summary,
@@ -189,17 +274,21 @@ class AssistantChatService(
             }
             isNegative(userMessage) -> {
                 conversation.clearPendingInteraction()
+                logger.info(event = "chat.confirmation.rejected")
                 Message.systemEvent(
                     id = idGenerator.newId(),
                     text = "Assistant action canceled.",
                     createdAt = clock.now(),
                 )
             }
-            else -> Message.assistantConfirmation(
-                id = idGenerator.newId(),
-                text = "${pendingConfirmation.prompt}\nReply yes or no.",
-                createdAt = clock.now(),
-            )
+            else -> {
+                logger.warn(event = "chat.confirmation.invalid_reply")
+                Message.assistantConfirmation(
+                    id = idGenerator.newId(),
+                    text = "${pendingConfirmation.prompt}\nReply yes or no.",
+                    createdAt = clock.now(),
+                )
+            }
         }
     }
 
@@ -210,6 +299,10 @@ class AssistantChatService(
     ): Message {
         val selected = selectChoice(pendingChoice.options, userMessage)
         if (selected == null) {
+            logger.warn(
+                event = "chat.choice.invalid_reply",
+                metadata = mapOf("option_count" to pendingChoice.options.size.toString()),
+            )
             return Message.assistantChoiceRequest(
                 id = idGenerator.newId(),
                 text = "${formatChoicePrompt(pendingChoice.prompt, pendingChoice.options)}\nReply with a number or note id.",
@@ -220,6 +313,7 @@ class AssistantChatService(
         conversation.clearPendingInteraction()
         val confirmationPrompt = selected.confirmationPrompt
         if (confirmationPrompt != null) {
+            logger.info(event = "chat.choice.selected_requires_confirmation", metadata = mapOf("selected_id" to selected.id))
             conversation.awaitConfirmation(selected.action, confirmationPrompt)
             return Message.assistantConfirmation(
                 id = idGenerator.newId(),
@@ -229,6 +323,7 @@ class AssistantChatService(
         }
 
         val result = toolBus.execute(selected.action)
+        logger.info(event = "chat.choice.selected_completed", metadata = mapOf("selected_id" to selected.id))
         return Message.systemEvent(
             id = idGenerator.newId(),
             text = result.summary,
