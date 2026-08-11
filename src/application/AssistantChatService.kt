@@ -74,7 +74,7 @@ class AssistantChatService(
         if (!configuration.isComplete()) {
             return Message.systemEvent(
                 id = idGenerator.newId(),
-                text = "Save provider, model, and API key in Settings before assistant interactions.",
+                text = "Save a provider and complete its required settings before assistant interactions.",
                 createdAt = clock.now(),
             )
         }

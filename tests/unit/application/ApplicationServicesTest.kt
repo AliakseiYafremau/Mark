@@ -37,6 +37,7 @@ fun runApplicationServiceTests() {
     chatServiceSupportsMultipleChatsAndSelection()
     chatServiceCreatesDistinctTitlesWithinSameMinute()
     chatServiceCreatesChatAndPostsConfiguredReply()
+    chatServiceAllowsPreviewProviderWithoutApiKey()
     chatServiceFallsBackToSystemMessageWithoutConfiguration()
     chatServiceExecutesToolCallAndSavesAssistantNote()
     chatServiceUpdatesClearNoteFromToolCall()
@@ -237,6 +238,31 @@ private fun chatServiceCreatesChatAndPostsConfiguredReply() {
     check(chatRepository.list().single().messages.size == 2)
 }
 
+private fun chatServiceAllowsPreviewProviderWithoutApiKey() {
+    val chatRepository = InMemoryChatRepository()
+    val settingsRepository = InMemorySettingsRepository(
+        AppSettings.create(
+            llmConfiguration = LlmConfiguration.create("Preview", "", ""),
+            theme = AppTheme.DARK,
+            locale = AppLocale.ENGLISH,
+        ),
+    )
+    val chatService = AssistantChatService(
+        chatRepository = chatRepository,
+        settingsRepository = settingsRepository,
+        llmGateway = PreviewGateway(),
+        toolBus = AssistantToolBus(InMemoryNoteRepository(), FixedClock(Instant.parse("2026-08-06T09:07:00Z")), SequenceIdGenerator()),
+        clock = FixedClock(Instant.parse("2026-08-06T09:07:00Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val chat = chatService.listChats().single()
+    val result = chatService.sendMessage(chat.id, "Hello")
+    check(result.assistantMessage.role == SpeakerRole.ASSISTANT)
+    check(result.assistantMessage.kind == MessageKind.PLAIN_TEXT)
+    check(result.assistantMessage.text.contains("Preview/"))
+}
+
 private fun chatServiceFallsBackToSystemMessageWithoutConfiguration() {
     val chatService = AssistantChatService(
         chatRepository = InMemoryChatRepository(),
@@ -251,7 +277,7 @@ private fun chatServiceFallsBackToSystemMessageWithoutConfiguration() {
     val result = chatService.sendMessage(chat.id, "Hello")
     check(result.assistantMessage.role == SpeakerRole.SYSTEM)
     check(result.assistantMessage.kind == MessageKind.SYSTEM_EVENT)
-    check(result.assistantMessage.text.contains("Settings"))
+    check(result.assistantMessage.text.contains("required settings"))
 }
 
 private fun chatServiceExecutesToolCallAndSavesAssistantNote() {

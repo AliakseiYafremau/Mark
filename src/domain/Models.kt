@@ -285,7 +285,13 @@ class LlmConfiguration private constructor(
     val apiKey: String,
 ) : Serializable {
     fun isComplete(): Boolean {
-        return provider.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank()
+        if (provider.isBlank()) {
+            return false
+        }
+        if (provider.equals("preview", ignoreCase = true) || provider.equals("local-preview", ignoreCase = true)) {
+            return true
+        }
+        return model.isNotBlank() && apiKey.isNotBlank()
     }
 
     companion object {

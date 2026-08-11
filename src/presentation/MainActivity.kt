@@ -71,7 +71,7 @@ class MainActivity : Activity() {
     private var selectedChatId: String? = null
     private var selectedNoteId: String? = null
 
-    private val availableProviders = listOf("Groq")
+    private val availableProviders = listOf("Preview", "Groq")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -423,9 +423,14 @@ class MainActivity : Activity() {
     }
 
     private fun saveSettings() {
+        val provider = selectedProvider()
+        val model = when {
+            provider.equals("Preview", ignoreCase = true) && modelInput.text.toString().isBlank() -> "local-preview"
+            else -> modelInput.text.toString()
+        }
         settings = container.settingsService.save(
-            provider = selectedProvider(),
-            model = modelInput.text.toString(),
+            provider = provider,
+            model = model,
             apiKey = apiKeyInput.text.toString(),
             theme = when (themeSpinner.selectedItemPosition) {
                 1 -> AppTheme.LIGHT
