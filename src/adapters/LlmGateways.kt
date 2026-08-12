@@ -65,10 +65,11 @@ class LocalPreviewLlmGateway(
         )
         val note = if (request.conversation.messages.size <= 1) "first turn" else "continuing chat"
         val summary = request.toolResults.lastOrNull()?.summary
+        val model = request.configuration.model.ifBlank { "local-preview" }
         val text = if (summary != null) {
-            "[tool result via ${request.configuration.provider}/${request.configuration.model}] $summary"
+            "[tool result via ${request.configuration.provider}/$model] $summary"
         } else {
-            "[$note via ${request.configuration.provider}/${request.configuration.model}] You said: ${request.latestUserMessage}"
+            "[$note via ${request.configuration.provider}/$model] You said: ${request.latestUserMessage}"
         }
         return AssistantReply(text)
     }

@@ -64,6 +64,9 @@ fun runApplicationServiceTests() {
     reminderServiceSkipsAlreadyDeliveredReminder()
     reminderServiceLeavesDueReminderActiveWithoutConfiguration()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
+    settingsServiceRestoresProviderSpecificSavedConfiguration()
+    settingsServiceKeepsPreviousValidLlmConfigurationWhenNewOneIsInvalid()
+    settingsServiceAllowsPreviewWithoutPersistingModelOrApiKey()
     applicationServicesEmitStructuredLogs()
     providerRoutingGatewaySupportsPreviewProvider()
     providerRoutingGatewayReportsUnsupportedProvider()
@@ -1008,6 +1011,84 @@ private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
     check(saved.theme == AppTheme.LIGHT)
     check(saved.locale == AppLocale.SPANISH)
     check(service.load().llmConfiguration.provider == "Anthropic")
+}
+
+private fun settingsServiceRestoresProviderSpecificSavedConfiguration() {
+    val repository = InMemorySettingsRepository(AppSettings.defaults())
+    val service = SettingsService(repository)
+
+    service.save(
+        provider = "Groq",
+        model = "llama-3.3-70b-versatile",
+        apiKey = "groq-secret",
+        theme = AppTheme.DARK,
+        locale = AppLocale.ENGLISH,
+    )
+    service.save(
+        provider = "Preview",
+        model = "",
+        apiKey = "",
+        theme = AppTheme.LIGHT,
+        locale = AppLocale.SPANISH,
+    )
+
+    val restoredGroq = service.selectProvider("Groq")
+    check(restoredGroq.theme == AppTheme.LIGHT)
+    check(restoredGroq.locale == AppLocale.SPANISH)
+    check(restoredGroq.llmConfiguration.provider == "Groq")
+    check(restoredGroq.llmConfiguration.model == "llama-3.3-70b-versatile")
+    check(restoredGroq.llmConfiguration.apiKey == "groq-secret")
+
+    val restoredPreview = service.selectProvider("Preview")
+    check(restoredPreview.llmConfiguration.provider == "Preview")
+    check(restoredPreview.llmConfiguration.model.isBlank())
+    check(restoredPreview.llmConfiguration.apiKey.isBlank())
+}
+
+private fun settingsServiceKeepsPreviousValidLlmConfigurationWhenNewOneIsInvalid() {
+    val repository = InMemorySettingsRepository(AppSettings.defaults())
+    val service = SettingsService(repository)
+
+    val initial = service.save(
+        provider = "Groq",
+        model = "llama-3.3-70b-versatile",
+        apiKey = "groq-secret",
+        theme = AppTheme.DARK,
+        locale = AppLocale.ENGLISH,
+    )
+    check(initial.llmConfiguration.isComplete())
+
+    val updated = service.save(
+        provider = "Groq",
+        model = "",
+        apiKey = "",
+        theme = AppTheme.LIGHT,
+        locale = AppLocale.SPANISH,
+    )
+
+    check(updated.theme == AppTheme.LIGHT)
+    check(updated.locale == AppLocale.SPANISH)
+    check(updated.llmConfiguration.provider == "Groq")
+    check(updated.llmConfiguration.model == "llama-3.3-70b-versatile")
+    check(updated.llmConfiguration.apiKey == "groq-secret")
+}
+
+private fun settingsServiceAllowsPreviewWithoutPersistingModelOrApiKey() {
+    val repository = InMemorySettingsRepository(AppSettings.defaults())
+    val service = SettingsService(repository)
+
+    val saved = service.save(
+        provider = "Preview",
+        model = "ignored-preview-model",
+        apiKey = "ignored-preview-key",
+        theme = AppTheme.SYSTEM,
+        locale = AppLocale.ENGLISH,
+    )
+
+    check(saved.llmConfiguration.provider == "Preview")
+    check(saved.llmConfiguration.model.isBlank())
+    check(saved.llmConfiguration.apiKey.isBlank())
+    check(saved.llmConfiguration.isComplete())
 }
 
 private fun applicationServicesEmitStructuredLogs() {

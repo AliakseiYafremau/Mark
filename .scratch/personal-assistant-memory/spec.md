@@ -89,6 +89,9 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 - Assistant-generated tags are allowed; the user can edit those tags later in the Notes list.
 - Reminder-driven behavior is limited to creating a new Chat and posting the reminder there. Additional delivery controls are out of scope for this slice.
 - Settings in V1 cover LLM/provider configuration plus global theme and locale. Reminder delivery controls and configurable memory-behavior controls are not included in this first slice.
+- V1 Settings support only the fixed provider catalog needed by the current app runtime. Provider-specific model and API key values are remembered per provider, while theme and locale remain global.
+- The `Preview` provider stays lightweight in V1: it does not require stored model or API key values, and the Settings UI does not expose a model input for it.
+- Theme and locale changes always save immediately. If a non-Preview provider is incomplete, the app keeps the previous valid LLM configuration for that provider and reports that the LLM portion was not saved.
 - The first UI foundation includes an app shell, semantic theme tokens, localized string catalogs, a global locale switcher, and a global theme switcher.
 
 ## Testing Decisions

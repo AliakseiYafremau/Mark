@@ -335,8 +335,16 @@ class LlmConfiguration private constructor(
 
     companion object {
         fun create(provider: String, model: String, apiKey: String): LlmConfiguration {
+            val normalizedProvider = provider.trim()
+            if (normalizedProvider.equals("preview", ignoreCase = true) || normalizedProvider.equals("local-preview", ignoreCase = true)) {
+                return LlmConfiguration(
+                    provider = normalizedProvider,
+                    model = "",
+                    apiKey = "",
+                )
+            }
             return LlmConfiguration(
-                provider = provider.trim(),
+                provider = normalizedProvider,
                 model = model.trim(),
                 apiKey = apiKey.trim(),
             )
@@ -344,15 +352,130 @@ class LlmConfiguration private constructor(
     }
 }
 
+class ProviderLlmConfigurations private constructor(
+    currentProvider: String,
+    savedConfigurations: Map<String, LlmConfiguration>,
+) : Serializable {
+    var currentProvider: String = currentProvider
+        private set
+
+    private val storedConfigurations = linkedMapOf<String, LlmConfiguration>().apply {
+        putAll(savedConfigurations)
+    }
+
+    fun activeConfiguration(): LlmConfiguration {
+        return configurationFor(currentProvider)
+    }
+
+    fun configurationFor(provider: String): LlmConfiguration {
+        val normalizedProvider = provider.trim()
+        if (normalizedProvider.isBlank()) {
+            return LlmConfiguration.create("", "", "")
+        }
+        return storedConfigurations[normalizedProvider.lowercase()]
+            ?: LlmConfiguration.create(normalizedProvider, "", "")
+    }
+
+    fun selectProvider(provider: String): ProviderLlmConfigurations {
+        return ProviderLlmConfigurations(
+            currentProvider = provider.trim(),
+            savedConfigurations = storedConfigurations,
+        )
+    }
+
+    fun saveConfiguration(configuration: LlmConfiguration): ProviderLlmConfigurations {
+        val updatedConfigurations = LinkedHashMap(storedConfigurations)
+        updatedConfigurations[configuration.provider.lowercase()] = configuration
+        return ProviderLlmConfigurations(
+            currentProvider = configuration.provider,
+            savedConfigurations = updatedConfigurations,
+        )
+    }
+
+    fun all(): Map<String, LlmConfiguration> {
+        return LinkedHashMap(storedConfigurations)
+    }
+
+    companion object {
+        fun create(currentProvider: String, savedConfigurations: Map<String, LlmConfiguration>): ProviderLlmConfigurations {
+            val normalizedConfigurations = LinkedHashMap<String, LlmConfiguration>()
+            savedConfigurations.values.forEach { configuration ->
+                if (configuration.provider.isNotBlank()) {
+                    normalizedConfigurations[configuration.provider.lowercase()] = configuration
+                }
+            }
+            return ProviderLlmConfigurations(
+                currentProvider = currentProvider.trim(),
+                savedConfigurations = normalizedConfigurations,
+            )
+        }
+
+        fun defaults(): ProviderLlmConfigurations {
+            return create(currentProvider = "", savedConfigurations = emptyMap())
+        }
+    }
+}
+
 class AppSettings private constructor(
-    val llmConfiguration: LlmConfiguration,
+    private val llmConfigurations: ProviderLlmConfigurations,
     val theme: AppTheme,
     val locale: AppLocale,
 ) : Serializable {
+    val llmConfiguration: LlmConfiguration
+        get() = llmConfigurations.activeConfiguration()
+
+    fun selectProvider(provider: String): AppSettings {
+        return AppSettings(
+            llmConfigurations = llmConfigurations.selectProvider(provider),
+            theme = theme,
+            locale = locale,
+        )
+    }
+
+    fun saveLlmConfiguration(configuration: LlmConfiguration): AppSettings {
+        return AppSettings(
+            llmConfigurations = llmConfigurations.saveConfiguration(configuration),
+            theme = theme,
+            locale = locale,
+        )
+    }
+
+    fun withThemeAndLocale(theme: AppTheme, locale: AppLocale): AppSettings {
+        return AppSettings(
+            llmConfigurations = llmConfigurations,
+            theme = theme,
+            locale = locale,
+        )
+    }
+
+    fun llmConfigurations(): ProviderLlmConfigurations {
+        return ProviderLlmConfigurations.create(
+            currentProvider = llmConfiguration.provider,
+            savedConfigurations = llmConfigurations.all(),
+        )
+    }
+
     companion object {
         fun create(llmConfiguration: LlmConfiguration, theme: AppTheme, locale: AppLocale): AppSettings {
             return AppSettings(
-                llmConfiguration = llmConfiguration,
+                llmConfigurations = ProviderLlmConfigurations.create(
+                    currentProvider = llmConfiguration.provider,
+                    savedConfigurations = listOf(llmConfiguration)
+                        .filter { it.provider.isNotBlank() }
+                        .associateBy { it.provider.lowercase() },
+                ),
+                theme = theme,
+                locale = locale,
+            )
+        }
+
+        fun create(
+            llmConfigurations: ProviderLlmConfigurations,
+            theme: AppTheme,
+            locale: AppLocale,
+        ): AppSettings {
+            return AppSettings(
+                llmConfigurations = llmConfigurations,
                 theme = theme,
                 locale = locale,
             )
@@ -360,7 +483,7 @@ class AppSettings private constructor(
 
         fun defaults(): AppSettings {
             return create(
-                llmConfiguration = LlmConfiguration.create(provider = "", model = "", apiKey = ""),
+                llmConfigurations = ProviderLlmConfigurations.defaults(),
                 theme = AppTheme.SYSTEM,
                 locale = AppLocale.ENGLISH,
             )

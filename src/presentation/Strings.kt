@@ -58,6 +58,7 @@ class Strings(private val locale: AppLocale) {
                 "settings.theme.dark" to "Dark",
                 "settings.locale.english" to "English",
                 "settings.locale.spanish" to "Spanish",
+                "settings.status.llmNotSaved" to "Theme and locale were saved. LLM settings were kept unchanged because the selected provider is incomplete.",
                 "status.saved" to "Saved.",
             ),
             AppLocale.SPANISH to mapOf(
@@ -97,6 +98,7 @@ class Strings(private val locale: AppLocale) {
                 "settings.theme.dark" to "Oscuro",
                 "settings.locale.english" to "Ingles",
                 "settings.locale.spanish" to "Espanol",
+                "settings.status.llmNotSaved" to "Se guardaron el tema y el idioma. La configuracion LLM no cambio porque el proveedor seleccionado esta incompleto.",
                 "status.saved" to "Guardado.",
             ),
         )

@@ -11,6 +11,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.AdapterView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.Spinner
@@ -64,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var noteStatusText: TextView
 
     private lateinit var providerSpinner: Spinner
+    private lateinit var modelLabel: TextView
     private lateinit var modelInput: EditText
     private lateinit var apiKeyInput: EditText
     private lateinit var themeSpinner: Spinner
@@ -210,6 +212,7 @@ class MainActivity : Activity() {
 
     private fun buildSettingsScreen(): ScrollView {
         providerSpinner = Spinner(this)
+        modelLabel = label()
         modelInput = editText(singleLine = true)
         apiKeyInput = editText(singleLine = true).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -223,7 +226,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             addView(label().apply { text = strings.text("settings.provider") })
             addView(providerSpinner)
-            addView(label().apply { text = strings.text("settings.model") })
+            addView(modelLabel)
             addView(modelInput)
             addView(label().apply { text = strings.text("settings.apiKey") })
             addView(apiKeyInput)
@@ -278,14 +281,23 @@ class MainActivity : Activity() {
         modelInput.hint = strings.text("settings.model")
         apiKeyInput.hint = strings.text("settings.apiKey")
         settingsSaveButton.text = strings.text("settings.save")
+        modelLabel.text = strings.text("settings.model")
         chatStatusText.text = chatStatus()
     }
 
     private fun refreshSettings() {
         providerSpinner.adapter = spinnerAdapter(availableProviders)
         providerSpinner.setSelection(providerSelection(settings.llmConfiguration.provider))
+        providerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                onProviderSelected(availableProviders.getOrElse(position) { availableProviders.first() })
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
         modelInput.setText(settings.llmConfiguration.model)
         apiKeyInput.setText(settings.llmConfiguration.apiKey)
+        syncProviderFields()
 
         themeSpinner.adapter = spinnerAdapter(
             listOf(
@@ -446,13 +458,9 @@ class MainActivity : Activity() {
 
     private fun saveSettings() {
         val provider = selectedProvider()
-        val model = when {
-            provider.equals("Preview", ignoreCase = true) && modelInput.text.toString().isBlank() -> "local-preview"
-            else -> modelInput.text.toString()
-        }
-        settings = container.settingsService.save(
+        val result = container.settingsService.saveDetailed(
             provider = provider,
-            model = model,
+            model = modelInput.text.toString(),
             apiKey = apiKeyInput.text.toString(),
             theme = when (themeSpinner.selectedItemPosition) {
                 1 -> AppTheme.LIGHT
@@ -464,8 +472,29 @@ class MainActivity : Activity() {
                 else -> AppLocale.ENGLISH
             },
         )
-        settingsStatusText.text = strings.text("status.saved")
+        settings = result.settings
+        settingsStatusText.text = if (result.llmSaved) {
+            strings.text("status.saved")
+        } else {
+            strings.text("settings.status.llmNotSaved")
+        }
         refreshAll()
+    }
+
+    private fun onProviderSelected(provider: String) {
+        val providerSettings = container.settingsService.selectProvider(provider)
+        settings = settings.withThemeAndLocale(providerSettings.theme, providerSettings.locale)
+            .selectProvider(provider)
+            .saveLlmConfiguration(providerSettings.llmConfiguration)
+        modelInput.setText(providerSettings.llmConfiguration.model)
+        apiKeyInput.setText(providerSettings.llmConfiguration.apiKey)
+        syncProviderFields()
+    }
+
+    private fun syncProviderFields() {
+        val isPreview = selectedProvider().equals("Preview", ignoreCase = true)
+        modelLabel.visibility = if (isPreview) View.GONE else View.VISIBLE
+        modelInput.visibility = if (isPreview) View.GONE else View.VISIBLE
     }
 
     private fun showScreen(screen: View) {
