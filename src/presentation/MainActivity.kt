@@ -28,7 +28,6 @@ import domain.AppTheme
 import domain.Chat
 import domain.Message
 import domain.Note
-import java.nio.file.Path
 
 class MainActivity : Activity() {
     private lateinit var container: AppContainer
@@ -83,7 +82,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         container = AppBootstrap(
-            dataDirectory = resolveDataDirectory(),
+            context = applicationContext,
             logger = defaultAppLogger(resolveLogLevel()),
         ).createContainer()
         settings = container.settingsService.load()
@@ -92,10 +91,6 @@ class MainActivity : Activity() {
         setContentView(rootView)
         refreshAll()
         showScreen(chatScreen)
-    }
-
-    private fun resolveDataDirectory(): Path {
-        return filesDir.toPath().resolve("personal-assistant-memory")
     }
 
     private fun resolveLogLevel(): LogLevel {

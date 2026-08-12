@@ -1,16 +1,15 @@
 package app
 
-import adapters.FileBackedChatRepository
-import adapters.FileBackedNoteRepository
-import adapters.FileBackedSettingsRepository
 import adapters.GroqLlmGateway
 import adapters.LocalPreviewLlmGateway
 import adapters.LogcatAppLogger
-import adapters.ObjectFileStore
 import adapters.ProviderRoutingLlmGateway
+import adapters.RoomBackedChatRepository
+import adapters.RoomBackedNoteRepository
+import adapters.RoomBackedSettingsRepository
+import adapters.MarkDatabase
 import adapters.SystemClock
 import adapters.UuidGenerator
-import adapters.defaultDataDirectory
 import application.AppLogger
 import application.AssistantChatService
 import application.AssistantToolBus
@@ -19,18 +18,18 @@ import application.NotesService
 import application.NoOpAppLogger
 import application.ReminderService
 import application.SettingsService
-import java.nio.file.Path
+import android.content.Context
 
 class AppBootstrap(
-    private val dataDirectory: Path = defaultDataDirectory(),
+    private val context: Context,
     private val logger: AppLogger = NoOpAppLogger,
 ) {
     fun createContainer(): AppContainer {
-        logger.info("app.bootstrap.started", mapOf("data_directory" to dataDirectory.toString()))
-        val store = ObjectFileStore(dataDirectory)
-        val settingsRepository = FileBackedSettingsRepository(store, logger)
-        val noteRepository = FileBackedNoteRepository(store, logger)
-        val chatRepository = FileBackedChatRepository(store, logger)
+        logger.info("app.bootstrap.started")
+        val database = MarkDatabase.create(context)
+        val settingsRepository = RoomBackedSettingsRepository(database.settingsDao(), logger)
+        val noteRepository = RoomBackedNoteRepository(database.noteDao(), logger)
+        val chatRepository = RoomBackedChatRepository(database.chatDao(), logger)
         val clock = SystemClock()
         val idGenerator = UuidGenerator()
         val llmGateway = ProviderRoutingLlmGateway(
