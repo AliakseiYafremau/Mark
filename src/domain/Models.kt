@@ -259,6 +259,19 @@ class Chat private constructor(
             )
         }
 
+        fun createReminderStartedChat(id: String, title: String, triggerNoteId: String, now: Instant): Chat {
+            return Chat(
+                id = id,
+                title = normalizeTitle(title),
+                origin = ChatOrigin.REMINDER,
+                triggerNoteId = triggerNoteId,
+                messages = emptyList(),
+                pendingInteraction = null,
+                createdAt = now,
+                updatedAt = now,
+            )
+        }
+
         private fun normalizeTitle(title: String): String {
             return title.trim().also {
                 require(it.isNotBlank()) { "Chat title must not be blank." }

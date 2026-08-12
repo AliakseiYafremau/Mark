@@ -17,6 +17,7 @@ import application.LlmRequest
 import application.NoteRepository
 import application.NoOpAppLogger
 import application.NotesService
+import application.ReminderService
 import application.SettingsRepository
 import application.SettingsService
 import application.ToolCallRequest
@@ -59,6 +60,9 @@ fun runApplicationServiceTests() {
     chatServiceSurfacesMaterialConstraintFromRecalledNote()
     chatServiceKeepsRecallSilentForIrrelevantNotes()
     toolBusCloseReminderKeepsReminderTimeAndMarksDone()
+    reminderServiceCreatesReminderOriginChatAndClosesDueReminder()
+    reminderServiceSkipsAlreadyDeliveredReminder()
+    reminderServiceLeavesDueReminderActiveWithoutConfiguration()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
     applicationServicesEmitStructuredLogs()
     providerRoutingGatewaySupportsPreviewProvider()
@@ -894,6 +898,101 @@ private fun toolBusCloseReminderKeepsReminderTimeAndMarksDone() {
     check(savedNote.reminderState == ReminderState.DONE)
 }
 
+private fun reminderServiceCreatesReminderOriginChatAndClosesDueReminder() {
+    val chatRepository = InMemoryChatRepository()
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-12T09:19:20Z"))
+    val reminder = Note.createAssistantNote(
+        id = "note-1",
+        text = "Call the dentist",
+        tags = listOf("health"),
+        reminderTime = Instant.parse("2026-08-12T08:30:00Z"),
+        now = Instant.parse("2026-08-11T09:00:00Z"),
+    )
+    noteRepository.save(reminder)
+    val service = ReminderService(
+        chatRepository = chatRepository,
+        noteRepository = noteRepository,
+        settingsRepository = configuredSettingsRepository("gpt-reminder-delivery"),
+        llmGateway = ReminderDeliveryGateway(),
+        clock = clock,
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val result = service.deliverDueReminders()
+
+    check(result.deliveredChatIds.size == 1)
+    check(result.skippedReminderIds.isEmpty())
+    val deliveredChat = chatRepository.list().single()
+    check(deliveredChat.origin.name == "REMINDER")
+    check(deliveredChat.triggerNoteId == "note-1")
+    check(deliveredChat.title == "2026-08-12 09:19")
+    check(deliveredChat.messages.size == 1)
+    check(deliveredChat.messages.single().role == SpeakerRole.ASSISTANT)
+    check(deliveredChat.messages.single().kind == MessageKind.PLAIN_TEXT)
+    check(deliveredChat.messages.single().text.contains("Call the dentist"))
+    val savedReminder = noteRepository.list().single()
+    check(savedReminder.reminderState == ReminderState.DONE)
+    check(savedReminder.reminderTime == Instant.parse("2026-08-12T08:30:00Z"))
+}
+
+private fun reminderServiceSkipsAlreadyDeliveredReminder() {
+    val chatRepository = InMemoryChatRepository()
+    val noteRepository = InMemoryNoteRepository()
+    val reminder = Note.createAssistantNote(
+        id = "note-1",
+        text = "Stretch",
+        tags = listOf("health"),
+        reminderTime = Instant.parse("2026-08-12T08:30:00Z"),
+        now = Instant.parse("2026-08-11T09:00:00Z"),
+    )
+    reminder.markReminderDone(Instant.parse("2026-08-12T08:31:00Z"))
+    noteRepository.save(reminder)
+    val service = ReminderService(
+        chatRepository = chatRepository,
+        noteRepository = noteRepository,
+        settingsRepository = configuredSettingsRepository("gpt-reminder-delivery"),
+        llmGateway = ReminderDeliveryGateway(),
+        clock = FixedClock(Instant.parse("2026-08-12T09:19:25Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val result = service.deliverDueReminders()
+
+    check(result.deliveredChatIds.isEmpty())
+    check(result.skippedReminderIds.isEmpty())
+    check(chatRepository.list().isEmpty())
+    check(noteRepository.list().single().reminderState == ReminderState.DONE)
+}
+
+private fun reminderServiceLeavesDueReminderActiveWithoutConfiguration() {
+    val chatRepository = InMemoryChatRepository()
+    val noteRepository = InMemoryNoteRepository()
+    val reminder = Note.createAssistantNote(
+        id = "note-1",
+        text = "Pay rent",
+        tags = listOf("finance"),
+        reminderTime = Instant.parse("2026-08-12T08:30:00Z"),
+        now = Instant.parse("2026-08-11T09:00:00Z"),
+    )
+    noteRepository.save(reminder)
+    val service = ReminderService(
+        chatRepository = chatRepository,
+        noteRepository = noteRepository,
+        settingsRepository = InMemorySettingsRepository(AppSettings.defaults()),
+        llmGateway = ReminderDeliveryGateway(),
+        clock = FixedClock(Instant.parse("2026-08-12T09:19:30Z")),
+        idGenerator = SequenceIdGenerator(),
+    )
+
+    val result = service.deliverDueReminders()
+
+    check(result.deliveredChatIds.isEmpty())
+    check(result.skippedReminderIds == listOf("note-1"))
+    check(chatRepository.list().isEmpty())
+    check(noteRepository.list().single().reminderState == ReminderState.ACTIVE)
+}
+
 private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
     val repository = InMemorySettingsRepository(AppSettings.defaults())
     val service = SettingsService(repository)
@@ -1300,6 +1399,12 @@ private class IrrelevantRecallGateway : LlmGateway {
         }
 
         return AssistantReply("Hello.")
+    }
+}
+
+private class ReminderDeliveryGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        return AssistantReply("Reminder: ${request.latestUserMessage}")
     }
 }
 

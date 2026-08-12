@@ -4,8 +4,15 @@
 
 **Blocked by:** 09 — Reminder Notes with Structured Time
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A due Reminder causes a new reminder-origin Chat to start inside the app.
-- [ ] The reminder content is visible as the first Assistant message in that Chat.
-- [ ] After delivery in the reminder-origin Chat, the Reminder is transitioned to the done state.
+- [x] A due Reminder causes a new reminder-origin Chat to start inside the app.
+- [x] The reminder content is visible as the first Assistant message in that Chat.
+- [x] After delivery in the reminder-origin Chat, the Reminder is transitioned to the done state.
+
+## Closure
+
+- Added `ReminderService` as the application boundary for due reminder delivery, reminder-origin chat creation, and reminder closure.
+- Wired a startup delivery pass in `AppBootstrap`, reusing the existing LLM gateway and chat title format.
+- Chose the conservative V1 behavior where due reminders remain active when LLM configuration is incomplete, so delivery can happen later without losing the reminder.
+- Verified with `bash ./run-tests.sh` on 2026-08-12.

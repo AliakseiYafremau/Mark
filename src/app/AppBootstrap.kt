@@ -17,6 +17,7 @@ import application.AssistantToolBus
 import application.LogLevel
 import application.NotesService
 import application.NoOpAppLogger
+import application.ReminderService
 import application.SettingsService
 import java.nio.file.Path
 
@@ -29,20 +30,22 @@ class AppBootstrap(
         val store = ObjectFileStore(dataDirectory)
         val settingsRepository = FileBackedSettingsRepository(store, logger)
         val noteRepository = FileBackedNoteRepository(store, logger)
+        val chatRepository = FileBackedChatRepository(store, logger)
         val clock = SystemClock()
         val idGenerator = UuidGenerator()
+        val llmGateway = ProviderRoutingLlmGateway(
+            providers = listOf(
+                GroqLlmGateway(logger = logger),
+                LocalPreviewLlmGateway(logger),
+            ),
+            logger = logger,
+        )
 
         val container = AppContainer(
             assistantChatService = AssistantChatService(
-                chatRepository = FileBackedChatRepository(store, logger),
+                chatRepository = chatRepository,
                 settingsRepository = settingsRepository,
-                llmGateway = ProviderRoutingLlmGateway(
-                    providers = listOf(
-                        GroqLlmGateway(logger = logger),
-                        LocalPreviewLlmGateway(logger),
-                    ),
-                    logger = logger,
-                ),
+                llmGateway = llmGateway,
                 toolBus = AssistantToolBus(
                     noteRepository = noteRepository,
                     clock = clock,
@@ -61,6 +64,15 @@ class AppBootstrap(
             ),
             settingsService = SettingsService(settingsRepository, logger),
         )
+        ReminderService(
+            chatRepository = chatRepository,
+            noteRepository = noteRepository,
+            settingsRepository = settingsRepository,
+            llmGateway = llmGateway,
+            clock = clock,
+            idGenerator = idGenerator,
+            logger = logger,
+        ).deliverDueReminders()
         logger.info("app.bootstrap.completed")
         return container
     }

@@ -104,3 +104,8 @@ data class ExecutedToolCall(
     val arguments: Map<String, String>,
     val result: ToolResult,
 )
+
+data class ReminderDeliveryResult(
+    val deliveredChatIds: List<String>,
+    val skippedReminderIds: List<String>,
+)
