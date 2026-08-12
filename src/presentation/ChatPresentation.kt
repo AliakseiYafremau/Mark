@@ -1,0 +1,343 @@
+package presentation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import app.AppContainer
+import domain.Chat
+import domain.ChatOrigin
+import domain.Message
+import domain.MessageKind
+import domain.SpeakerRole
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class ChatListItemUi(
+    val id: String,
+    val title: String,
+    val origin: ChatOrigin,
+)
+
+data class ChatTranscriptEntryUi(
+    val id: String,
+    val role: SpeakerRole,
+    val kind: MessageKind,
+    val text: String,
+)
+
+data class ChatUiState(
+    val chats: List<ChatListItemUi> = emptyList(),
+    val selectedChatId: String? = null,
+    val selectedChatTitle: String = "",
+    val selectedChatOrigin: ChatOrigin? = null,
+    val transcript: List<ChatTranscriptEntryUi> = emptyList(),
+    val composerText: String = "",
+    val isSending: Boolean = false,
+)
+
+class ChatViewModel(
+    private val container: AppContainer,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
+    private var localEventIndex = 0
+
+    private val _uiState = MutableStateFlow(buildInitialState())
+    val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    fun updateComposer(text: String) {
+        _uiState.value = _uiState.value.copy(composerText = text)
+    }
+
+    fun selectChat(chatId: String) {
+        val chats = container.assistantChatService.listChats()
+        val selectedChat = chats.firstOrNull { it.id == chatId } ?: return
+        _uiState.value = stateFor(
+            chats = chats,
+            selectedChat = selectedChat,
+            composerText = "",
+            isSending = false,
+        )
+    }
+
+    fun createChat() {
+        val createdChat = container.assistantChatService.createChat()
+        val chats = container.assistantChatService.listChats()
+        _uiState.value = stateFor(
+            chats = chats,
+            selectedChat = createdChat,
+            composerText = "",
+            isSending = false,
+        )
+    }
+
+    fun sendMessage() {
+        val currentState = _uiState.value
+        val chatId = currentState.selectedChatId ?: return
+        val text = currentState.composerText.trim()
+        if (text.isBlank() || currentState.isSending) {
+            return
+        }
+
+        _uiState.value = currentState.copy(isSending = true)
+        viewModelScope.launch(dispatcher) {
+            try {
+                val result = container.assistantChatService.sendMessage(chatId, text)
+                val chats = container.assistantChatService.listChats()
+                _uiState.value = stateFor(
+                    chats = chats,
+                    selectedChat = result.chat,
+                    composerText = "",
+                    isSending = false,
+                )
+            } catch (error: Exception) {
+                _uiState.value = currentState.copy(
+                    isSending = false,
+                    transcript = currentState.transcript + ChatTranscriptEntryUi(
+                        id = "local-system-${++localEventIndex}",
+                        role = SpeakerRole.SYSTEM,
+                        kind = MessageKind.SYSTEM_EVENT,
+                        text = error.message ?: "Unable to send message.",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun buildInitialState(): ChatUiState {
+        val chats = container.assistantChatService.listChats()
+        val selectedChat = chats.firstOrNull()
+        return if (selectedChat == null) {
+            ChatUiState()
+        } else {
+            stateFor(
+                chats = chats,
+                selectedChat = selectedChat,
+                composerText = "",
+                isSending = false,
+            )
+        }
+    }
+
+    private fun stateFor(
+        chats: List<Chat>,
+        selectedChat: Chat,
+        composerText: String,
+        isSending: Boolean,
+    ): ChatUiState {
+        return ChatUiState(
+            chats = chats.map { chat ->
+                ChatListItemUi(
+                    id = chat.id,
+                    title = chat.title,
+                    origin = chat.origin,
+                )
+            },
+            selectedChatId = selectedChat.id,
+            selectedChatTitle = selectedChat.title,
+            selectedChatOrigin = selectedChat.origin,
+            transcript = selectedChat.messages.map { message -> message.toUi() },
+            composerText = composerText,
+            isSending = isSending,
+        )
+    }
+}
+
+@Composable
+fun ChatSurface(
+    uiState: ChatUiState,
+    onComposerTextChange: (String) -> Unit,
+    onSendMessage: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .testTag("chat-surface"),
+    ) {
+        if (uiState.transcript.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("No messages yet.", modifier = Modifier.testTag("chat-empty-state"))
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("chat-transcript"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(uiState.transcript, key = { entry -> entry.id }) { entry ->
+                    ChatMessageBubble(entry = entry)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            OutlinedTextField(
+                value = uiState.composerText,
+                onValueChange = onComposerTextChange,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("chat-composer-input"),
+                label = { Text("Message") },
+                enabled = !uiState.isSending,
+            )
+            Button(
+                onClick = onSendMessage,
+                enabled = uiState.composerText.trim().isNotBlank() && !uiState.isSending,
+                modifier = Modifier.testTag("chat-send-button"),
+            ) {
+                Text("Send")
+            }
+        }
+    }
+}
+
+@Composable
+fun ChatTitle(
+    title: String,
+    origin: ChatOrigin?,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.testTag("chat-title-row"),
+    ) {
+        if (origin == ChatOrigin.REMINDER) {
+            ReminderChatIcon()
+        }
+        Text(
+            text = title.ifBlank { "Chat" },
+            modifier = Modifier.testTag("top-bar-title"),
+        )
+    }
+}
+
+@Composable
+fun ReminderChatIcon(modifier: Modifier = Modifier) {
+    Icon(
+        imageVector = Icons.Default.Alarm,
+        contentDescription = "Reminder chat",
+        modifier = modifier
+            .size(18.dp)
+            .testTag("reminder-chat-icon"),
+    )
+}
+
+@Composable
+private fun ChatMessageBubble(entry: ChatTranscriptEntryUi) {
+    val bubbleColor = when (entry.role) {
+        SpeakerRole.USER -> MaterialTheme.colorScheme.primaryContainer
+        SpeakerRole.ASSISTANT -> when (entry.kind) {
+            MessageKind.CONFIRMATION -> MaterialTheme.colorScheme.tertiaryContainer
+            MessageKind.CHOICE_REQUEST -> MaterialTheme.colorScheme.secondaryContainer
+            MessageKind.PLAIN_TEXT, MessageKind.SYSTEM_EVENT -> MaterialTheme.colorScheme.surfaceVariant
+        }
+        SpeakerRole.SYSTEM -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val alignment = when (entry.role) {
+        SpeakerRole.USER -> Alignment.CenterEnd
+        SpeakerRole.ASSISTANT -> Alignment.CenterStart
+        SpeakerRole.SYSTEM -> Alignment.Center
+    }
+    val kindLabel = when (entry.kind) {
+        MessageKind.PLAIN_TEXT -> null
+        MessageKind.CONFIRMATION -> "Confirmation"
+        MessageKind.CHOICE_REQUEST -> "Choice"
+        MessageKind.SYSTEM_EVENT -> "System"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("message-${entry.role.name.lowercase()}-${entry.id}"),
+        contentAlignment = alignment,
+    ) {
+        Surface(
+            color = bubbleColor,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.85f)
+                .testTag("message-kind-${entry.kind.name.lowercase()}-${entry.id}"),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (kindLabel != null) {
+                    Text(
+                        text = kindLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(text = entry.text)
+            }
+        }
+    }
+}
+
+private fun Message.toUi(): ChatTranscriptEntryUi {
+    return ChatTranscriptEntryUi(
+        id = id,
+        role = role,
+        kind = kind,
+        text = text,
+    )
+}
+
+class ChatViewModelFactory(
+    private val container: AppContainer,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        check(modelClass == ChatViewModel::class.java) {
+            "Unsupported ViewModel class: ${modelClass.name}"
+        }
+        return ChatViewModel(container, dispatcher) as T
+    }
+}

@@ -1,0 +1,289 @@
+package tests.unit.presentation
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import application.AppLogger
+import application.AssistantChatService
+import application.AssistantReply
+import application.AssistantToolBus
+import application.ChatRepository
+import application.Clock
+import application.IdGenerator
+import application.LlmGateway
+import application.LlmRequest
+import application.NotesService
+import application.SettingsRepository
+import application.SettingsService
+import app.AppContainer
+import domain.AppLocale
+import domain.AppSettings
+import domain.AppTheme
+import domain.Chat
+import domain.ChatOrigin
+import domain.LlmConfiguration
+import domain.MessageKind
+import domain.SpeakerRole
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import presentation.ChatSurface
+import presentation.ChatTranscriptEntryUi
+import presentation.ChatUiState
+import presentation.ChatViewModel
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+class ChatPresentationTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun chatViewModelCreatesSelectsAndSendsThroughExistingServices() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        kotlinx.coroutines.Dispatchers.setMain(dispatcher)
+        try {
+            val container = buildContainer(clock = SequenceClock())
+            val service = container.assistantChatService
+            val firstChat = service.listChats().single()
+            service.sendMessage(firstChat.id, "Earlier chat")
+            val secondChat = service.createChat()
+            service.sendMessage(secondChat.id, "Latest chat")
+
+            val viewModel = ChatViewModel(container, dispatcher)
+
+            assertEquals(secondChat.id, viewModel.uiState.value.selectedChatId)
+            assertEquals(2, viewModel.uiState.value.transcript.size)
+            assertEquals("Latest chat", viewModel.uiState.value.transcript.first().text)
+
+            viewModel.selectChat(firstChat.id)
+            assertEquals(firstChat.id, viewModel.uiState.value.selectedChatId)
+            assertEquals(2, viewModel.uiState.value.transcript.size)
+            assertEquals("Earlier chat", viewModel.uiState.value.transcript.first().text)
+
+            viewModel.createChat()
+            val createdChatId = viewModel.uiState.value.selectedChatId
+            assertTrue(viewModel.uiState.value.transcript.isEmpty())
+            assertEquals("", viewModel.uiState.value.composerText)
+
+            viewModel.updateComposer("Hello from compose")
+            viewModel.sendMessage()
+            assertTrue(viewModel.uiState.value.isSending)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isSending)
+            assertEquals("", viewModel.uiState.value.composerText)
+            assertEquals(createdChatId, viewModel.uiState.value.selectedChatId)
+            assertEquals(2, viewModel.uiState.value.transcript.size)
+            assertEquals(SpeakerRole.USER, viewModel.uiState.value.transcript.first().role)
+            assertEquals(SpeakerRole.ASSISTANT, viewModel.uiState.value.transcript.last().role)
+        } finally {
+            kotlinx.coroutines.Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun chatSurfaceShowsDistinctTranscriptRowsAndComposerStates() {
+        composeRule.setContent {
+            MaterialTheme {
+                ChatSurface(
+                    uiState = ChatUiState(
+                        chats = listOf(),
+                        selectedChatId = "chat-1",
+                        selectedChatTitle = "Chat 1",
+                        selectedChatOrigin = ChatOrigin.USER,
+                        transcript = listOf(
+                            ChatTranscriptEntryUi(
+                                id = "user-1",
+                                role = SpeakerRole.USER,
+                                kind = MessageKind.PLAIN_TEXT,
+                                text = "User text",
+                            ),
+                            ChatTranscriptEntryUi(
+                                id = "assistant-1",
+                                role = SpeakerRole.ASSISTANT,
+                                kind = MessageKind.CONFIRMATION,
+                                text = "Please confirm",
+                            ),
+                            ChatTranscriptEntryUi(
+                                id = "system-1",
+                                role = SpeakerRole.SYSTEM,
+                                kind = MessageKind.SYSTEM_EVENT,
+                                text = "Saved note",
+                            ),
+                        ),
+                        composerText = "",
+                        isSending = false,
+                    ),
+                    onComposerTextChange = {},
+                    onSendMessage = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("message-user-user-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("message-kind-confirmation-assistant-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("message-system-system-1").assertIsDisplayed()
+        composeRule.onNodeWithText("Please confirm").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat-send-button").assertIsNotEnabled()
+    }
+
+    @Test
+    fun chatSurfaceDisablesComposerWhileSending() {
+        composeRule.setContent {
+            MaterialTheme {
+                ChatSurface(
+                    uiState = ChatUiState(
+                        selectedChatId = "chat-2",
+                        selectedChatTitle = "Chat 2",
+                        selectedChatOrigin = ChatOrigin.REMINDER,
+                        composerText = "Sending",
+                        isSending = true,
+                    ),
+                    onComposerTextChange = {},
+                    onSendMessage = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("chat-composer-input").assertIsNotEnabled()
+        composeRule.onNodeWithTag("chat-send-button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("chat-empty-state").assertIsDisplayed()
+    }
+
+    @Test
+    fun reminderChatsCanBeMarkedInTheUi() {
+        composeRule.setContent {
+            MaterialTheme {
+                presentation.ChatTitle(
+                    title = "Reminder thread",
+                    origin = ChatOrigin.REMINDER,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("reminder-chat-icon").assertIsDisplayed()
+        composeRule.onNodeWithText("Reminder thread").assertIsDisplayed()
+    }
+
+    private fun buildContainer(clock: Clock): AppContainer {
+        val chatRepository = InMemoryChatRepository()
+        val settingsRepository = InMemorySettingsRepository()
+        val idGenerator = IncrementingIdGenerator()
+        val logger = NoOpLogger()
+        val assistantChatService = AssistantChatService(
+            chatRepository = chatRepository,
+            settingsRepository = settingsRepository,
+            llmGateway = StaticReplyGateway(),
+            toolBus = AssistantToolBus(
+                noteRepository = InMemoryNoteRepository(),
+                clock = clock,
+                idGenerator = idGenerator,
+                logger = logger,
+            ),
+            clock = clock,
+            idGenerator = idGenerator,
+            logger = logger,
+        )
+
+        return AppContainer(
+            assistantChatService = assistantChatService,
+            notesService = NotesService(
+                noteRepository = InMemoryNoteRepository(),
+                clock = clock,
+                idGenerator = idGenerator,
+                logger = logger,
+            ),
+            settingsService = SettingsService(
+                settingsRepository = settingsRepository,
+                logger = logger,
+            ),
+        )
+    }
+}
+
+private class InMemoryChatRepository : ChatRepository {
+    private val chats = linkedMapOf<String, Chat>()
+
+    override fun list(): List<Chat> = chats.values.toList()
+
+    override fun save(chat: Chat) {
+        chats[chat.id] = chat
+    }
+}
+
+private class InMemoryNoteRepository : application.NoteRepository {
+    private val notes = linkedMapOf<String, domain.Note>()
+
+    override fun list(): List<domain.Note> = notes.values.toList()
+
+    override fun save(note: domain.Note) {
+        notes[note.id] = note
+    }
+
+    override fun delete(noteId: String) {
+        notes.remove(noteId)
+    }
+}
+
+private class InMemorySettingsRepository : SettingsRepository {
+    private var settings = AppSettings.create(
+        llmConfiguration = LlmConfiguration.create("Preview", "", ""),
+        theme = AppTheme.SYSTEM,
+        locale = AppLocale.ENGLISH,
+    )
+
+    override fun load(): AppSettings = settings
+
+    override fun save(settings: AppSettings) {
+        this.settings = settings
+    }
+}
+
+private class StaticReplyGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        return AssistantReply("stub")
+    }
+}
+
+private class SequenceClock : Clock {
+    private var next = Instant.parse("2026-08-12T09:00:00Z")
+
+    override fun now(): Instant {
+        val current = next
+        next = next.plusSeconds(60)
+        return current
+    }
+}
+
+private class IncrementingIdGenerator : IdGenerator {
+    private var next = 0
+
+    override fun newId(): String {
+        next += 1
+        return "id-$next"
+    }
+}
+
+private class NoOpLogger : AppLogger {
+    override fun log(
+        level: application.LogLevel,
+        event: String,
+        metadata: Map<String, String>,
+        error: Throwable?,
+    ) = Unit
+}

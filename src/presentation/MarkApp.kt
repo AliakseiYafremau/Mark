@@ -1,7 +1,6 @@
 package presentation
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.AppContainer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,10 +61,7 @@ data class ShellUiState(
 )
 
 class ShellViewModel(
-    private val container: AppContainer,
 ) : ViewModel() {
-    private val initialChats = container.assistantChatService.listChats()
-
     private val _uiState = MutableStateFlow(
         ShellUiState(
             selectedSurface = MainSurface.CHAT,
@@ -75,8 +70,6 @@ class ShellViewModel(
         ),
     )
     val uiState: StateFlow<ShellUiState> = _uiState.asStateFlow()
-
-    val chats = initialChats
 
     fun openDrawer() = update { copy(isDrawerOpen = true) }
 
@@ -98,9 +91,12 @@ class ShellViewModel(
 @Composable
 fun MarkApp(
     shellViewModelFactory: ViewModelProvider.Factory,
+    chatViewModelFactory: ViewModelProvider.Factory,
 ) {
     val shellViewModel: ShellViewModel = viewModel(factory = shellViewModelFactory)
+    val chatViewModel: ChatViewModel = viewModel(factory = chatViewModelFactory)
     val uiState by shellViewModel.uiState.collectAsState()
+    val chatUiState by chatViewModel.uiState.collectAsState()
     val drawerState = rememberDrawerState(
         initialValue = if (uiState.isDrawerOpen) DrawerValue.Open else DrawerValue.Closed,
     )
@@ -133,9 +129,16 @@ fun MarkApp(
                         .testTag("chat-drawer"),
                 ) {
                     DrawerContent(
-                        chats = shellViewModel.chats,
-                        onNewChat = { shellViewModel.closeDrawer() },
-                        onChatSelected = { shellViewModel.closeDrawer() },
+                        chats = chatUiState.chats,
+                        selectedChatId = chatUiState.selectedChatId,
+                        onNewChat = {
+                            chatViewModel.createChat()
+                            shellViewModel.closeDrawer()
+                        },
+                        onChatSelected = { chatId ->
+                            chatViewModel.selectChat(chatId)
+                            shellViewModel.closeDrawer()
+                        },
                     )
                 }
             },
@@ -155,6 +158,9 @@ fun MarkApp(
                 ) {
                     ShellScaffold(
                         uiState = uiState,
+                        chatUiState = chatUiState,
+                        onComposerTextChange = chatViewModel::updateComposer,
+                        onSendMessage = chatViewModel::sendMessage,
                         onOpenDrawer = {
                             scope.launch { shellViewModel.openDrawer() }
                         },
@@ -178,6 +184,9 @@ fun MarkApp(
 @Composable
 private fun ShellScaffold(
     uiState: ShellUiState,
+    chatUiState: ChatUiState,
+    onComposerTextChange: (String) -> Unit,
+    onSendMessage: () -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenNotes: () -> Unit,
     onReturnToChat: () -> Unit,
@@ -187,10 +196,17 @@ private fun ShellScaffold(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    Text(
-                        text = if (uiState.selectedSurface == MainSurface.CHAT) "Chat" else "Notes",
-                        modifier = Modifier.testTag("top-bar-title"),
-                    )
+                    if (uiState.selectedSurface == MainSurface.CHAT) {
+                        ChatTitle(
+                            title = chatUiState.selectedChatTitle,
+                            origin = chatUiState.selectedChatOrigin,
+                        )
+                    } else {
+                        Text(
+                            text = "Notes",
+                            modifier = Modifier.testTag("top-bar-title"),
+                        )
+                    }
                 },
                 navigationIcon = {
                     if (uiState.selectedSurface == MainSurface.CHAT) {
@@ -234,10 +250,10 @@ private fun ShellScaffold(
                 .padding(innerPadding),
         ) {
             when (uiState.selectedSurface) {
-                MainSurface.CHAT -> StubSurface(
-                    title = "Chat",
-                    description = "Chat surface placeholder.",
-                    tag = "chat-surface",
+                MainSurface.CHAT -> ChatSurface(
+                    uiState = chatUiState,
+                    onComposerTextChange = onComposerTextChange,
+                    onSendMessage = onSendMessage,
                 )
                 MainSurface.NOTES -> StubSurface(
                     title = "Notes",
@@ -251,7 +267,8 @@ private fun ShellScaffold(
 
 @Composable
 private fun DrawerContent(
-    chats: List<domain.Chat>,
+    chats: List<ChatListItemUi>,
+    selectedChatId: String?,
     onNewChat: () -> Unit,
     onChatSelected: (String) -> Unit,
 ) {
@@ -273,14 +290,36 @@ private fun DrawerContent(
             Text("New chat")
         }
         chats.forEach { chat ->
-            Text(
-                text = chat.title,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onChatSelected(chat.id) }
                     .padding(vertical = 8.dp)
                     .testTag("chat-drawer-item-${chat.id}"),
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { onChatSelected(chat.id) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (chat.origin == domain.ChatOrigin.REMINDER) {
+                            ReminderChatIcon()
+                        }
+                        Text(
+                            text = chat.title,
+                            fontWeight = if (chat.id == selectedChatId) {
+                                FontWeight.SemiBold
+                            } else {
+                                FontWeight.Normal
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }

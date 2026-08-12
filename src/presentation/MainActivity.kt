@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MarkApp(
                 shellViewModelFactory = ShellViewModelFactory(),
+                chatViewModelFactory = ChatViewModelFactory(container),
             )
         }
     }
@@ -39,7 +40,7 @@ class MainActivity : ComponentActivity() {
             check(modelClass == ShellViewModel::class.java) {
                 "Unsupported ViewModel class: ${modelClass.name}"
             }
-            return ShellViewModel(container) as T
+            return ShellViewModel() as T
         }
     }
 }
