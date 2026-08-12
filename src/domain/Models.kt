@@ -65,11 +65,23 @@ class Note private constructor(
         private set
 
     fun edit(text: String, tags: List<String>, reminderTime: Instant?, now: Instant) {
+        val previousReminderTime = this.reminderTime
+        val previousReminderState = reminderState
         this.text = normalizeText(text)
         this.storedTags = normalizeTags(tags)
         this.reminderTime = reminderTime
-        this.reminderState = reminderStateFor(reminderTime)
+        this.reminderState = reminderStateForEdit(
+            previousReminderTime = previousReminderTime,
+            previousReminderState = previousReminderState,
+            reminderTime = reminderTime,
+        )
         this.updatedAt = now
+    }
+
+    fun markReminderDone(now: Instant) {
+        require(reminderTime != null) { "Only notes with reminder time can be marked done." }
+        reminderState = ReminderState.DONE
+        updatedAt = now
     }
 
     companion object {
@@ -114,6 +126,20 @@ class Note private constructor(
 
         private fun reminderStateFor(reminderTime: Instant?): ReminderState {
             return if (reminderTime != null) ReminderState.ACTIVE else ReminderState.DONE
+        }
+
+        private fun reminderStateForEdit(
+            previousReminderTime: Instant?,
+            previousReminderState: ReminderState,
+            reminderTime: Instant?,
+        ): ReminderState {
+            if (reminderTime == null) {
+                return ReminderState.DONE
+            }
+            if (previousReminderState == ReminderState.DONE && previousReminderTime == reminderTime) {
+                return ReminderState.DONE
+            }
+            return ReminderState.ACTIVE
         }
     }
 }

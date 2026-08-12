@@ -43,7 +43,9 @@ fun runApplicationServiceTests() {
     chatServiceAllowsPreviewProviderWithoutApiKey()
     chatServiceFallsBackToSystemMessageWithoutConfiguration()
     chatServiceExecutesToolCallAndSavesAssistantNote()
+    chatServiceCreatesReminderFromToolCall()
     chatServiceUpdatesClearNoteFromToolCall()
+    chatServiceTurnsExistingNoteIntoReminderFromToolCall()
     chatServiceRequestsConfirmationForUncertainCreate()
     chatServiceRequestsConfirmationForUncertainUpdate()
     chatServiceRepeatsConfirmationPromptForInvalidReply()
@@ -56,6 +58,7 @@ fun runApplicationServiceTests() {
     chatServiceUsesRelevantRecalledNoteInReply()
     chatServiceSurfacesMaterialConstraintFromRecalledNote()
     chatServiceKeepsRecallSilentForIrrelevantNotes()
+    toolBusCloseReminderKeepsReminderTimeAndMarksDone()
     settingsServiceRoundTripsThemeLocaleAndLlmConfig()
     applicationServicesEmitStructuredLogs()
     providerRoutingGatewaySupportsPreviewProvider()
@@ -169,6 +172,25 @@ private fun domainFactoriesNormalizeAndEncapsulateBehavior() {
     check(created.text == "Annual dentist appointment")
     check(created.tags == listOf("admin"))
     check(created.reminderState == ReminderState.DONE)
+
+    val reminder = Note.createAssistantNote(
+        id = "note-3",
+        text = "Take vitamins",
+        tags = listOf("health"),
+        reminderTime = Instant.parse("2026-08-10T08:30:00Z"),
+        now = now,
+    )
+    reminder.markReminderDone(now.plusSeconds(120))
+    check(reminder.reminderTime == Instant.parse("2026-08-10T08:30:00Z"))
+    check(reminder.reminderState == ReminderState.DONE)
+    reminder.edit(
+        text = "Take vitamins after breakfast",
+        tags = listOf("health", "morning"),
+        reminderTime = Instant.parse("2026-08-10T08:30:00Z"),
+        now = now.plusSeconds(180),
+    )
+    check(reminder.reminderTime == Instant.parse("2026-08-10T08:30:00Z"))
+    check(reminder.reminderState == ReminderState.DONE)
 
     val chat = Chat.createUserStartedChat(id = "chat-1", title = "2026-08-06 09:03", now = now)
     chat.addMessage(domain.Message.userPlainText("msg-1", " hello ", now))
@@ -321,6 +343,41 @@ private fun chatServiceExecutesToolCallAndSavesAssistantNote() {
     check(savedNote.tags == listOf("shopping", "errands"))
 }
 
+private fun chatServiceCreatesReminderFromToolCall() {
+    val chatRepository = InMemoryChatRepository()
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:12:30Z"))
+    val idGenerator = SequenceIdGenerator()
+    val chatService = AssistantChatService(
+        chatRepository = chatRepository,
+        settingsRepository = InMemorySettingsRepository(
+            AppSettings.create(
+                llmConfiguration = LlmConfiguration.create("OpenAI", "gpt-reminder", "secret"),
+                theme = AppTheme.DARK,
+                locale = AppLocale.ENGLISH,
+            ),
+        ),
+        llmGateway = ReminderToolGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val result = chatService.sendMessage(chat.id, "Remind me to stretch tomorrow")
+
+    check(result.assistantMessage.role == SpeakerRole.ASSISTANT)
+    check(result.assistantMessage.text.contains("Saved the reminder"))
+    check(result.chat.messages[1].kind == MessageKind.SYSTEM_EVENT)
+    check(result.chat.messages[1].text.contains("create_reminder saved reminder"))
+    val savedNote = noteRepository.list().single()
+    check(savedNote.source == NoteSource.ASSISTANT)
+    check(savedNote.text == "Stretch")
+    check(savedNote.tags == listOf("health"))
+    check(savedNote.reminderTime == Instant.parse("2026-08-07T09:00:00Z"))
+    check(savedNote.reminderState == ReminderState.ACTIVE)
+}
+
 private fun chatServiceUpdatesClearNoteFromToolCall() {
     val chatRepository = InMemoryChatRepository()
     val noteRepository = InMemoryNoteRepository()
@@ -353,6 +410,40 @@ private fun chatServiceUpdatesClearNoteFromToolCall() {
     val savedNote = noteRepository.list().single()
     check(savedNote.text == "Buy oat milk")
     check(savedNote.tags == listOf("shopping", "weekly"))
+}
+
+private fun chatServiceTurnsExistingNoteIntoReminderFromToolCall() {
+    val chatRepository = InMemoryChatRepository()
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:13:30Z"))
+    val idGenerator = SequenceIdGenerator()
+    val existingNote = Note.createAssistantNote(
+        id = "note-1",
+        text = "Pay rent",
+        tags = listOf("finance"),
+        reminderTime = null,
+        now = Instant.parse("2026-08-06T09:00:00Z"),
+    )
+    noteRepository.save(existingNote)
+    val chatService = AssistantChatService(
+        chatRepository = chatRepository,
+        settingsRepository = configuredSettingsRepository("gpt-reminder-update"),
+        llmGateway = UpdateReminderGateway(),
+        toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    val chat = chatService.listChats().single()
+    val result = chatService.sendMessage(chat.id, "Remind me to pay rent tomorrow morning")
+
+    check(result.assistantMessage.role == SpeakerRole.ASSISTANT)
+    check(result.assistantMessage.text.contains("Updated the note"))
+    val savedNote = noteRepository.list().single()
+    check(savedNote.text == "Pay rent tomorrow morning")
+    check(savedNote.tags == listOf("finance", "reminder"))
+    check(savedNote.reminderTime == Instant.parse("2026-08-07T09:00:00Z"))
+    check(savedNote.reminderState == ReminderState.ACTIVE)
 }
 
 private fun chatServiceRequestsConfirmationForUncertainCreate() {
@@ -777,6 +868,32 @@ private fun chatServiceKeepsRecallSilentForIrrelevantNotes() {
     check(turn.chat.messages.size == 2)
 }
 
+private fun toolBusCloseReminderKeepsReminderTimeAndMarksDone() {
+    val noteRepository = InMemoryNoteRepository()
+    val clock = FixedClock(Instant.parse("2026-08-06T09:19:10Z"))
+    val reminder = Note.createAssistantNote(
+        id = "note-1",
+        text = "Stretch",
+        tags = listOf("health"),
+        reminderTime = Instant.parse("2026-08-10T08:30:00Z"),
+        now = Instant.parse("2026-08-06T09:00:00Z"),
+    )
+    noteRepository.save(reminder)
+    val toolBus = AssistantToolBus(noteRepository, clock, SequenceIdGenerator())
+
+    val result = toolBus.execute(
+        ToolCallRequest(
+            toolName = "close_reminder",
+            arguments = mapOf("noteId" to "note-1"),
+        ),
+    )
+
+    check(result is application.ToolExecutionCompleted)
+    val savedNote = noteRepository.list().single()
+    check(savedNote.reminderTime == Instant.parse("2026-08-10T08:30:00Z"))
+    check(savedNote.reminderState == ReminderState.DONE)
+}
+
 private fun settingsServiceRoundTripsThemeLocaleAndLlmConfig() {
     val repository = InMemorySettingsRepository(AppSettings.defaults())
     val service = SettingsService(repository)
@@ -1041,6 +1158,24 @@ private class ToolCallingGateway : LlmGateway {
     }
 }
 
+private class ReminderToolGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        if (request.toolResults.isEmpty()) {
+            return ToolCallRequest(
+                toolName = "create_reminder",
+                arguments = mapOf(
+                    "text" to "Stretch",
+                    "tags" to "health",
+                    "reminderTime" to "2026-08-07T09:00:00Z",
+                ),
+            )
+        }
+
+        check(request.toolResults.single().toolName == "create_reminder")
+        return AssistantReply("Saved the reminder. ${request.toolResults.single().summary}")
+    }
+}
+
 private class UpdateNoteGateway : LlmGateway {
     override fun respond(request: LlmRequest): application.LlmOutcome {
         if (request.toolResults.isEmpty()) {
@@ -1050,6 +1185,24 @@ private class UpdateNoteGateway : LlmGateway {
                     "query" to "milk",
                     "text" to "Buy oat milk",
                     "tags" to "shopping weekly",
+                ),
+            )
+        }
+
+        return AssistantReply("Updated the note. ${request.toolResults.single().summary}")
+    }
+}
+
+private class UpdateReminderGateway : LlmGateway {
+    override fun respond(request: LlmRequest): application.LlmOutcome {
+        if (request.toolResults.isEmpty()) {
+            return ToolCallRequest(
+                toolName = "update_note",
+                arguments = mapOf(
+                    "query" to "rent",
+                    "text" to "Pay rent tomorrow morning",
+                    "tags" to "finance reminder",
+                    "reminderTime" to "2026-08-07T09:00:00Z",
                 ),
             )
         }

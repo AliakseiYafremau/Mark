@@ -56,6 +56,8 @@ class MainActivity : Activity() {
     private lateinit var noteTextInput: EditText
     private lateinit var noteTagsInput: EditText
     private lateinit var noteSourceValue: TextView
+    private lateinit var noteReminderTimeValue: TextView
+    private lateinit var noteReminderStateValue: TextView
     private lateinit var noteNewButton: Button
     private lateinit var noteSaveButton: Button
     private lateinit var noteDeleteButton: Button
@@ -179,6 +181,8 @@ class MainActivity : Activity() {
         noteTextInput = editText(singleLine = false)
         noteTagsInput = editText(singleLine = true)
         noteSourceValue = label()
+        noteReminderTimeValue = label()
+        noteReminderStateValue = label()
         noteNewButton = button { clearNoteEditor() }
         noteSaveButton = button { saveNote() }
         noteDeleteButton = button { deleteNote() }
@@ -197,6 +201,8 @@ class MainActivity : Activity() {
             addView(noteTextInput)
             addView(noteTagsInput)
             addView(noteSourceValue)
+            addView(noteReminderTimeValue)
+            addView(noteReminderStateValue)
             addView(buttons)
             addView(noteStatusText)
         }
@@ -352,6 +358,9 @@ class MainActivity : Activity() {
         noteTextInput.setText(note.text)
         noteTagsInput.setText(note.tags.joinToString(" "))
         noteSourceValue.text = "${strings.text("notes.source")}: ${sourceLabel(note)}"
+        val reminderMetadata = NotePresentation.reminderMetadata(note, strings)
+        noteReminderTimeValue.text = reminderMetadata?.timeLabel.orEmpty()
+        noteReminderStateValue.text = reminderMetadata?.stateLabel.orEmpty()
     }
 
     private fun clearNoteEditor() {
@@ -359,6 +368,8 @@ class MainActivity : Activity() {
         noteTextInput.setText("")
         noteTagsInput.setText("")
         noteSourceValue.text = "${strings.text("notes.source")}: ${strings.text("notes.source.user")}"
+        noteReminderTimeValue.text = ""
+        noteReminderStateValue.text = ""
         noteStatusText.text = ""
     }
 

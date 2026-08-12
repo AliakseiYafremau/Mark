@@ -7,6 +7,18 @@ class Strings(private val locale: AppLocale) {
         return values.getValue(locale).getValue(key)
     }
 
+    fun text(key: String, vararg args: String): String {
+        var template = text(key)
+        args.forEachIndexed { index, value ->
+            template = template.replace("{$index}", value)
+        }
+        return template
+    }
+
+    fun locale(): AppLocale {
+        return locale
+    }
+
     companion object {
         private val values = mapOf(
             AppLocale.ENGLISH to mapOf(
@@ -31,6 +43,10 @@ class Strings(private val locale: AppLocale) {
                 "notes.source" to "Source",
                 "notes.source.user" to "User",
                 "notes.source.assistant" to "Assistant",
+                "notes.reminder.time.value" to "Reminder: {0}",
+                "notes.reminder.state.value" to "Reminder state: {0}",
+                "notes.reminder.state.active" to "Active",
+                "notes.reminder.state.done" to "Done",
                 "settings.provider" to "Provider",
                 "settings.model" to "Model",
                 "settings.apiKey" to "API key",
@@ -66,6 +82,10 @@ class Strings(private val locale: AppLocale) {
                 "notes.source" to "Origen",
                 "notes.source.user" to "Usuario",
                 "notes.source.assistant" to "Asistente",
+                "notes.reminder.time.value" to "Recordatorio: {0}",
+                "notes.reminder.state.value" to "Estado del recordatorio: {0}",
+                "notes.reminder.state.active" to "Activo",
+                "notes.reminder.state.done" to "Hecho",
                 "settings.provider" to "Proveedor",
                 "settings.model" to "Modelo",
                 "settings.apiKey" to "Clave API",

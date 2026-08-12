@@ -39,6 +39,7 @@ class AssistantToolBus(
                     LlmToolArgument("query", "Free-text query to find the target note.", required = true),
                     LlmToolArgument("text", "The replacement note body.", required = true),
                     LlmToolArgument("tags", "Space or comma separated tags.", required = false),
+                    LlmToolArgument("reminderTime", "Optional reminder timestamp in ISO-8601 format.", required = false),
                     LlmToolArgument("confirmationRequired", "Whether this update needs user confirmation first.", required = false),
                 ),
             ),
@@ -88,6 +89,7 @@ class AssistantToolBus(
                 query = requiredArgument(call.arguments, "query"),
                 text = requiredArgument(call.arguments, "text"),
                 tags = parseTags(call.arguments["tags"]),
+                reminderTime = parseInstant(call.arguments["reminderTime"]),
                 confirmationRequired = parseBoolean(call.arguments["confirmationRequired"]),
             )
             "delete_note" -> deleteNote(requiredArgument(call.arguments, "query"))
@@ -169,6 +171,7 @@ class AssistantToolBus(
         query: String,
         text: String,
         tags: List<String>,
+        reminderTime: Instant?,
         confirmationRequired: Boolean,
     ): ToolExecutionOutcome {
         val matches = findMatchingNotes(query.trim().lowercase())
@@ -195,7 +198,7 @@ class AssistantToolBus(
                             noteId = note.id,
                             text = text,
                             tags = tags,
-                            reminderTime = note.reminderTime,
+                            reminderTime = reminderTime ?: note.reminderTime,
                         ),
                         confirmationPrompt = if (confirmationRequired) {
                             "Update this note?\n${describeNote(note)}\nNew text: $text"
@@ -212,7 +215,7 @@ class AssistantToolBus(
             noteId = note.id,
             text = text,
             tags = tags,
-            reminderTime = note.reminderTime,
+            reminderTime = reminderTime ?: note.reminderTime,
         )
         if (confirmationRequired) {
             logger.info(
@@ -322,12 +325,7 @@ class AssistantToolBus(
 
     private fun closeReminder(noteId: String): ToolExecutionOutcome {
         val existingNote = loadNote(noteId)
-        existingNote.edit(
-            text = existingNote.text,
-            tags = existingNote.tags,
-            reminderTime = null,
-            now = clock.now(),
-        )
+        existingNote.markReminderDone(clock.now())
         noteRepository.save(existingNote)
         logger.info(
             event = "tool.close_reminder.completed",
@@ -382,6 +380,14 @@ class AssistantToolBus(
 
     private fun parseBoolean(rawValue: String?): Boolean {
         return rawValue?.trim()?.lowercase() == "true"
+    }
+
+    private fun parseInstant(rawValue: String?): Instant? {
+        val normalizedValue = rawValue?.trim().orEmpty()
+        if (normalizedValue.isEmpty()) {
+            return null
+        }
+        return Instant.parse(normalizedValue)
     }
 
     private fun parseTags(rawTags: String?): List<String> {

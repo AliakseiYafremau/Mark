@@ -1,10 +1,12 @@
 package tests
 
 import tests.unit.application.runApplicationServiceTests
+import tests.unit.presentation.runNotePresentationTests
 
 fun main() {
     val failures = mutableListOf<String>()
     runNamedTest("application services", failures, ::runApplicationServiceTests)
+    runNamedTest("presentation helpers", failures, ::runNotePresentationTests)
 
     if (failures.isNotEmpty()) {
         throw IllegalStateException(buildString {
