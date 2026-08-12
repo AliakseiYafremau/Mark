@@ -71,11 +71,14 @@ class NotesViewModel(
     private val container: AppContainer,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
-    private val strings = Strings(domain.AppLocale.ENGLISH)
+    private var locale = domain.AppLocale.ENGLISH
+    private var strings = Strings(locale)
+    private var editingSource: NoteSource? = null
     private val _uiState = MutableStateFlow(buildListState(statusMessage = null))
     val uiState: StateFlow<NotesUiState> = _uiState.asStateFlow()
 
     fun startCreatingNote() {
+        editingSource = NoteSource.USER
         _uiState.value = _uiState.value.copy(
             isEditing = true,
             editor = NoteEditorUiState(
@@ -89,6 +92,7 @@ class NotesViewModel(
 
     fun selectNote(noteId: String) {
         val note = container.notesService.listNotes().firstOrNull { it.id == noteId } ?: return
+        editingSource = note.source
         _uiState.value = _uiState.value.copy(
             isEditing = true,
             editor = note.toEditorUi(),
@@ -112,6 +116,7 @@ class NotesViewModel(
     }
 
     fun cancelEditing() {
+        editingSource = null
         _uiState.value = buildListState(statusMessage = _uiState.value.statusMessage)
     }
 
@@ -122,6 +127,23 @@ class NotesViewModel(
 
     fun dismissDeleteRequest() {
         _uiState.value = _uiState.value.copy(pendingDeleteNoteId = null)
+    }
+
+    fun updateLocale(locale: domain.AppLocale) {
+        if (this.locale == locale) {
+            return
+        }
+        this.locale = locale
+        this.strings = Strings(locale)
+        _uiState.value = if (_uiState.value.isEditing) {
+            _uiState.value.copy(
+                editor = _uiState.value.editor.copy(
+                    sourceLabel = sourceLabel(editingSource ?: NoteSource.USER),
+                ),
+            )
+        } else {
+            buildListState(statusMessage = _uiState.value.statusMessage)
+        }
     }
 
     fun saveNote() {
@@ -160,6 +182,7 @@ class NotesViewModel(
         viewModelScope.launch(dispatcher) {
             try {
                 container.notesService.deleteNote(noteId)
+                editingSource = null
                 _uiState.value = buildListState(statusMessage = strings.text("status.saved"))
             } catch (error: Exception) {
                 _uiState.value = _uiState.value.copy(
@@ -222,6 +245,7 @@ class NotesViewModelFactory(
 @Composable
 fun NotesSurface(
     uiState: NotesUiState,
+    strings: Strings,
     onCreateNote: () -> Unit,
     onSelectNote: (String) -> Unit,
     onTextChange: (String) -> Unit,
@@ -241,6 +265,7 @@ fun NotesSurface(
         if (uiState.isEditing) {
             NotesEditor(
                 uiState = uiState,
+                strings = strings,
                 onTextChange = onTextChange,
                 onTagsTextChange = onTagsTextChange,
                 onSave = onSave,
@@ -250,6 +275,7 @@ fun NotesSurface(
         } else {
             NotesList(
                 uiState = uiState,
+                strings = strings,
                 onCreateNote = onCreateNote,
                 onSelectNote = onSelectNote,
             )
@@ -285,6 +311,7 @@ fun NotesSurface(
 @Composable
 private fun NotesList(
     uiState: NotesUiState,
+    strings: Strings,
     onCreateNote: () -> Unit,
     onSelectNote: (String) -> Unit,
 ) {
@@ -300,7 +327,7 @@ private fun NotesList(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Saved notes",
+                text = strings.text("notes.list"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -308,7 +335,7 @@ private fun NotesList(
                 onClick = onCreateNote,
                 modifier = Modifier.testTag("notes-create-action"),
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Create note")
+                Icon(Icons.Default.Add, contentDescription = strings.text("notes.new"))
             }
         }
 
@@ -327,7 +354,7 @@ private fun NotesList(
                     .testTag("notes-empty-state"),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("No notes yet.")
+                Text(strings.text("notes.empty"))
             }
         } else {
             LazyColumn(
@@ -356,7 +383,7 @@ private fun NotesList(
                                 )
                             }
                             Text(
-                                text = "Source: ${note.sourceLabel}",
+                                text = "${strings.text("notes.source")}: ${note.sourceLabel}",
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
@@ -370,6 +397,7 @@ private fun NotesList(
 @Composable
 private fun NotesEditor(
     uiState: NotesUiState,
+    strings: Strings,
     onTextChange: (String) -> Unit,
     onTagsTextChange: (String) -> Unit,
     onSave: () -> Unit,
@@ -383,7 +411,7 @@ private fun NotesEditor(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = if (uiState.editor.isExistingNote) "Edit note" else "New note",
+            text = if (uiState.editor.isExistingNote) strings.text("notes.edit") else strings.text("notes.new"),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
         )
@@ -399,7 +427,7 @@ private fun NotesEditor(
         OutlinedTextField(
             value = uiState.editor.text,
             onValueChange = onTextChange,
-            label = { Text("Text") },
+            label = { Text(strings.text("notes.text")) },
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("notes-text-input"),
@@ -408,7 +436,7 @@ private fun NotesEditor(
         OutlinedTextField(
             value = uiState.editor.tagsText,
             onValueChange = onTagsTextChange,
-            label = { Text("Tags") },
+            label = { Text(strings.text("notes.tags")) },
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("notes-tags-input"),
@@ -422,7 +450,7 @@ private fun NotesEditor(
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = "Source",
+                    text = strings.text("notes.source"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -442,7 +470,7 @@ private fun NotesEditor(
                     .testTag("notes-save-action"),
                 enabled = uiState.editor.text.trim().isNotBlank(),
             ) {
-                Text("Save")
+                Text(strings.text("notes.save"))
             }
             TextButton(
                 onClick = onCancel,
@@ -450,7 +478,7 @@ private fun NotesEditor(
                     .weight(1f)
                     .testTag("notes-cancel-action"),
             ) {
-                Text("Cancel")
+                Text(strings.text("common.cancel"))
             }
         }
 
@@ -460,7 +488,7 @@ private fun NotesEditor(
                 modifier = Modifier.testTag("notes-delete-action"),
             ) {
                 Icon(Icons.Default.Delete, contentDescription = null)
-                Text("Delete")
+                Text(strings.text("notes.delete"))
             }
         }
     }

@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
                 shellViewModelFactory = ShellViewModelFactory(),
                 chatViewModelFactory = ChatViewModelFactory(container),
                 notesViewModelFactory = NotesViewModelFactory(container),
+                settingsViewModelFactory = SettingsViewModelFactory(container),
             )
         }
     }

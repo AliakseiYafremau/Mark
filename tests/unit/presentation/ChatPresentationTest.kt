@@ -44,6 +44,7 @@ import presentation.ChatSurface
 import presentation.ChatTranscriptEntryUi
 import presentation.ChatUiState
 import presentation.ChatViewModel
+import presentation.Strings
 import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
@@ -129,6 +130,7 @@ class ChatPresentationTest {
                         composerText = "",
                         isSending = false,
                     ),
+                    strings = Strings(AppLocale.ENGLISH),
                     onComposerTextChange = {},
                     onSendMessage = {},
                 )
@@ -154,6 +156,7 @@ class ChatPresentationTest {
                         composerText = "Sending",
                         isSending = true,
                     ),
+                    strings = Strings(AppLocale.ENGLISH),
                     onComposerTextChange = {},
                     onSendMessage = {},
                 )
@@ -172,6 +175,7 @@ class ChatPresentationTest {
                 presentation.ChatTitle(
                     title = "Reminder thread",
                     origin = ChatOrigin.REMINDER,
+                    strings = Strings(AppLocale.ENGLISH),
                 )
             }
         }

@@ -48,14 +48,12 @@ class SettingsService(
 
     fun saveDetailed(provider: String, model: String, apiKey: String, theme: AppTheme, locale: AppLocale): SettingsSaveResult {
         val existingSettings = settingsRepository.load()
-        var settings = existingSettings
+        val candidateConfiguration = LlmConfiguration.create(provider, model, apiKey)
+        val settings = existingSettings
             .selectProvider(provider)
             .withThemeAndLocale(theme, locale)
-        val candidateConfiguration = LlmConfiguration.create(provider, model, apiKey)
+            .saveLlmConfiguration(candidateConfiguration)
         val llmSaved = candidateConfiguration.isComplete()
-        if (llmSaved) {
-            settings = settings.saveLlmConfiguration(candidateConfiguration)
-        }
         settingsRepository.save(settings)
         logger.info(
             event = "settings.save.completed",

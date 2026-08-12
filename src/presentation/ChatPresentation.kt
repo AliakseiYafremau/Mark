@@ -177,6 +177,7 @@ class ChatViewModel(
 @Composable
 fun ChatSurface(
     uiState: ChatUiState,
+    strings: Strings,
     onComposerTextChange: (String) -> Unit,
     onSendMessage: () -> Unit,
     modifier: Modifier = Modifier,
@@ -194,7 +195,7 @@ fun ChatSurface(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("No messages yet.", modifier = Modifier.testTag("chat-empty-state"))
+                Text(strings.text("chat.empty"), modifier = Modifier.testTag("chat-empty-state"))
             }
         } else {
             LazyColumn(
@@ -222,7 +223,7 @@ fun ChatSurface(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("chat-composer-input"),
-                label = { Text("Message") },
+                label = { Text(strings.text("chat.input")) },
                 enabled = !uiState.isSending,
             )
             Button(
@@ -230,7 +231,7 @@ fun ChatSurface(
                 enabled = uiState.composerText.trim().isNotBlank() && !uiState.isSending,
                 modifier = Modifier.testTag("chat-send-button"),
             ) {
-                Text("Send")
+                Text(strings.text("chat.send"))
             }
         }
     }
@@ -240,6 +241,7 @@ fun ChatSurface(
 fun ChatTitle(
     title: String,
     origin: ChatOrigin?,
+    strings: Strings,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -250,7 +252,7 @@ fun ChatTitle(
             ReminderChatIcon()
         }
         Text(
-            text = title.ifBlank { "Chat" },
+            text = title.ifBlank { strings.text("tab.chat") },
             modifier = Modifier.testTag("top-bar-title"),
         )
     }

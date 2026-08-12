@@ -28,12 +28,16 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -93,17 +97,30 @@ fun MarkApp(
     shellViewModelFactory: ViewModelProvider.Factory,
     chatViewModelFactory: ViewModelProvider.Factory,
     notesViewModelFactory: ViewModelProvider.Factory,
+    settingsViewModelFactory: ViewModelProvider.Factory,
 ) {
     val shellViewModel: ShellViewModel = viewModel(factory = shellViewModelFactory)
     val chatViewModel: ChatViewModel = viewModel(factory = chatViewModelFactory)
     val notesViewModel: NotesViewModel = viewModel(factory = notesViewModelFactory)
+    val settingsViewModel: SettingsViewModel = viewModel(factory = settingsViewModelFactory)
     val uiState by shellViewModel.uiState.collectAsState()
     val chatUiState by chatViewModel.uiState.collectAsState()
     val notesUiState by notesViewModel.uiState.collectAsState()
+    val settingsUiState by settingsViewModel.uiState.collectAsState()
     val drawerState = rememberDrawerState(
         initialValue = if (uiState.isDrawerOpen) DrawerValue.Open else DrawerValue.Closed,
     )
     val scope = rememberCoroutineScope()
+    val strings = remember(settingsUiState.locale) { Strings(settingsUiState.locale) }
+    val useDarkTheme = when (settingsUiState.theme) {
+        domain.AppTheme.SYSTEM -> isSystemInDarkTheme()
+        domain.AppTheme.LIGHT -> false
+        domain.AppTheme.DARK -> true
+    }
+
+    LaunchedEffect(settingsUiState.locale) {
+        notesViewModel.updateLocale(settingsUiState.locale)
+    }
 
     LaunchedEffect(uiState.isDrawerOpen) {
         if (uiState.isDrawerOpen) {
@@ -121,7 +138,9 @@ fun MarkApp(
         }
     }
 
-    MaterialTheme {
+    MaterialTheme(
+        colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme(),
+    ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = uiState.selectedSurface == MainSurface.CHAT && !uiState.isSettingsOpen,
@@ -132,6 +151,7 @@ fun MarkApp(
                         .testTag("chat-drawer"),
                 ) {
                     DrawerContent(
+                        strings = strings,
                         chats = chatUiState.chats,
                         selectedChatId = chatUiState.selectedChatId,
                         onNewChat = {
@@ -167,6 +187,7 @@ fun MarkApp(
                         onOpenDrawer = {
                             scope.launch { shellViewModel.openDrawer() }
                         },
+                        strings = strings,
                         onOpenNotes = shellViewModel::openNotes,
                         onReturnToChat = shellViewModel::returnToChat,
                         onOpenSettings = shellViewModel::openSettings,
@@ -184,8 +205,15 @@ fun MarkApp(
                 }
 
                 if (uiState.isSettingsOpen) {
-                    SettingsStubDialog(
+                    SettingsDialog(
+                        uiState = settingsUiState,
+                        strings = strings,
                         onDismiss = shellViewModel::closeSettings,
+                        onThemeSelected = settingsViewModel::selectTheme,
+                        onLocaleSelected = settingsViewModel::selectLocale,
+                        onProviderSelected = settingsViewModel::selectProvider,
+                        onModelSelected = settingsViewModel::selectModel,
+                        onApiKeyChanged = settingsViewModel::updateApiKey,
                     )
                 }
             }
@@ -199,6 +227,7 @@ private fun ShellScaffold(
     uiState: ShellUiState,
     chatUiState: ChatUiState,
     notesUiState: NotesUiState,
+    strings: Strings,
     onComposerTextChange: (String) -> Unit,
     onSendMessage: () -> Unit,
     onOpenDrawer: () -> Unit,
@@ -223,10 +252,11 @@ private fun ShellScaffold(
                         ChatTitle(
                             title = chatUiState.selectedChatTitle,
                             origin = chatUiState.selectedChatOrigin,
+                            strings = strings,
                         )
                     } else {
                         Text(
-                            text = "Notes",
+                            text = strings.text("tab.notes"),
                             modifier = Modifier.testTag("top-bar-title"),
                         )
                     }
@@ -237,14 +267,14 @@ private fun ShellScaffold(
                             onClick = onOpenDrawer,
                             modifier = Modifier.testTag("open-chat-drawer"),
                         ) {
-                            Icon(Icons.Default.Menu, contentDescription = "Open chat list")
+                            Icon(Icons.Default.Menu, contentDescription = strings.text("chat.list"))
                         }
                     } else {
                         IconButton(
                             onClick = onReturnToChat,
                             modifier = Modifier.testTag("back-to-chat"),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to chat")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.text("tab.chat"))
                         }
                     }
                 },
@@ -254,14 +284,14 @@ private fun ShellScaffold(
                             onClick = onOpenNotes,
                             modifier = Modifier.testTag("open-notes"),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = "Open notes")
+                            Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = strings.text("tab.notes"))
                         }
                     }
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("open-settings"),
                     ) {
-                        Icon(Icons.Default.Settings, contentDescription = "Open settings")
+                        Icon(Icons.Default.Settings, contentDescription = strings.text("tab.settings"))
                     }
                 },
             )
@@ -275,11 +305,13 @@ private fun ShellScaffold(
             when (uiState.selectedSurface) {
                 MainSurface.CHAT -> ChatSurface(
                     uiState = chatUiState,
+                    strings = strings,
                     onComposerTextChange = onComposerTextChange,
                     onSendMessage = onSendMessage,
                 )
                 MainSurface.NOTES -> NotesSurface(
                     uiState = notesUiState,
+                    strings = strings,
                     onCreateNote = onCreateNote,
                     onSelectNote = onSelectNote,
                     onTextChange = onNoteTextChange,
@@ -297,6 +329,7 @@ private fun ShellScaffold(
 
 @Composable
 private fun DrawerContent(
+    strings: Strings,
     chats: List<ChatListItemUi>,
     selectedChatId: String?,
     onNewChat: () -> Unit,
@@ -309,7 +342,7 @@ private fun DrawerContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "Chats",
+            text = strings.text("chat.list"),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
@@ -317,7 +350,7 @@ private fun DrawerContent(
             onClick = onNewChat,
             modifier = Modifier.testTag("new-chat-action"),
         ) {
-            Text("New chat")
+            Text(strings.text("chat.new"))
         }
         chats.forEach { chat ->
             Row(
@@ -352,57 +385,4 @@ private fun DrawerContent(
             }
         }
     }
-}
-
-@Composable
-private fun StubSurface(
-    title: String,
-    description: String,
-    tag: String,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-            .testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(text = title, style = MaterialTheme.typography.headlineMedium)
-        Text(text = description, style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
-@Composable
-private fun SettingsStubDialog(
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        modifier = Modifier.testTag("settings-dialog"),
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(Icons.Default.Settings, contentDescription = null)
-        },
-        title = {
-            Text("Settings")
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Settings surface placeholder.")
-                Text("Theme, locale, and provider configuration will land in task 04.")
-            }
-        },
-        confirmButton = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("close-settings"),
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = null)
-                    Text("Close")
-                }
-            }
-        },
-    )
 }

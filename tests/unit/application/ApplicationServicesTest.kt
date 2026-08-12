@@ -64,7 +64,7 @@ class ApplicationServicesTest {
     }
 
     @Test
-    fun settingsServiceKeepsPreviousValidLlmConfigurationWhenNewOneIsInvalid() {
+    fun settingsServiceSavesCurrentProviderConfigurationEvenWhenItIsIncomplete() {
         val repository = mockk<SettingsRepository>()
         val existingSettings = AppSettings.create(
             llmConfiguration = LlmConfiguration.create("Groq", "llama-3.3-70b-versatile", "groq-secret"),
@@ -88,8 +88,8 @@ class ApplicationServicesTest {
         assertEquals(AppTheme.LIGHT, updated.theme)
         assertEquals(AppLocale.SPANISH, updated.locale)
         assertEquals("Groq", updated.llmConfiguration.provider)
-        assertEquals("llama-3.3-70b-versatile", updated.llmConfiguration.model)
-        assertEquals("groq-secret", updated.llmConfiguration.apiKey)
+        assertEquals("", updated.llmConfiguration.model)
+        assertEquals("", updated.llmConfiguration.apiKey)
         assertEquals(updated, savedSettings.captured)
     }
 

@@ -170,6 +170,7 @@ class NotePresentationTest {
                             ),
                         ),
                     ),
+                    strings = Strings(AppLocale.ENGLISH),
                     onCreateNote = {},
                     onSelectNote = {},
                     onTextChange = {},
@@ -206,6 +207,7 @@ class NotePresentationTest {
                             isExistingNote = true,
                         ),
                     ),
+                    strings = Strings(AppLocale.ENGLISH),
                     onCreateNote = {},
                     onSelectNote = {},
                     onTextChange = {},
@@ -241,6 +243,7 @@ class NotePresentationTest {
                             isExistingNote = false,
                         ),
                     ),
+                    strings = Strings(AppLocale.ENGLISH),
                     onCreateNote = {},
                     onSelectNote = {},
                     onTextChange = {},
@@ -256,6 +259,28 @@ class NotePresentationTest {
 
         composeRule.onNodeWithTag("notes-save-action").assertIsNotEnabled()
         composeRule.onAllNodesWithText("Delete").assertCountEquals(0)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun notesViewModelRelocalizesVisibleState() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        kotlinx.coroutines.Dispatchers.setMain(dispatcher)
+        try {
+            val context = buildTestContext(clock = NotesSequenceClock())
+            context.container.notesService.createManualNote(
+                text = "User note",
+                tagsText = "home",
+            )
+
+            val viewModel = NotesViewModel(context.container, dispatcher)
+            assertEquals("User", viewModel.uiState.value.notes.first().sourceLabel)
+
+            viewModel.updateLocale(AppLocale.SPANISH)
+            assertEquals("Usuario", viewModel.uiState.value.notes.first().sourceLabel)
+        } finally {
+            kotlinx.coroutines.Dispatchers.resetMain()
+        }
     }
 }
 
