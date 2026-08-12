@@ -92,11 +92,14 @@ class ShellViewModel(
 fun MarkApp(
     shellViewModelFactory: ViewModelProvider.Factory,
     chatViewModelFactory: ViewModelProvider.Factory,
+    notesViewModelFactory: ViewModelProvider.Factory,
 ) {
     val shellViewModel: ShellViewModel = viewModel(factory = shellViewModelFactory)
     val chatViewModel: ChatViewModel = viewModel(factory = chatViewModelFactory)
+    val notesViewModel: NotesViewModel = viewModel(factory = notesViewModelFactory)
     val uiState by shellViewModel.uiState.collectAsState()
     val chatUiState by chatViewModel.uiState.collectAsState()
+    val notesUiState by notesViewModel.uiState.collectAsState()
     val drawerState = rememberDrawerState(
         initialValue = if (uiState.isDrawerOpen) DrawerValue.Open else DrawerValue.Closed,
     )
@@ -167,6 +170,16 @@ fun MarkApp(
                         onOpenNotes = shellViewModel::openNotes,
                         onReturnToChat = shellViewModel::returnToChat,
                         onOpenSettings = shellViewModel::openSettings,
+                        notesUiState = notesUiState,
+                        onCreateNote = notesViewModel::startCreatingNote,
+                        onSelectNote = notesViewModel::selectNote,
+                        onNoteTextChange = notesViewModel::updateText,
+                        onNoteTagsTextChange = notesViewModel::updateTagsText,
+                        onSaveNote = notesViewModel::saveNote,
+                        onCancelNoteEdit = notesViewModel::cancelEditing,
+                        onDeleteNote = notesViewModel::requestDelete,
+                        onDismissDeleteNote = notesViewModel::dismissDeleteRequest,
+                        onConfirmDeleteNote = notesViewModel::confirmDelete,
                     )
                 }
 
@@ -185,12 +198,22 @@ fun MarkApp(
 private fun ShellScaffold(
     uiState: ShellUiState,
     chatUiState: ChatUiState,
+    notesUiState: NotesUiState,
     onComposerTextChange: (String) -> Unit,
     onSendMessage: () -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenNotes: () -> Unit,
     onReturnToChat: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCreateNote: () -> Unit,
+    onSelectNote: (String) -> Unit,
+    onNoteTextChange: (String) -> Unit,
+    onNoteTagsTextChange: (String) -> Unit,
+    onSaveNote: () -> Unit,
+    onCancelNoteEdit: () -> Unit,
+    onDeleteNote: () -> Unit,
+    onDismissDeleteNote: () -> Unit,
+    onConfirmDeleteNote: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -255,10 +278,17 @@ private fun ShellScaffold(
                     onComposerTextChange = onComposerTextChange,
                     onSendMessage = onSendMessage,
                 )
-                MainSurface.NOTES -> StubSurface(
-                    title = "Notes",
-                    description = "Notes surface placeholder.",
-                    tag = "notes-surface",
+                MainSurface.NOTES -> NotesSurface(
+                    uiState = notesUiState,
+                    onCreateNote = onCreateNote,
+                    onSelectNote = onSelectNote,
+                    onTextChange = onNoteTextChange,
+                    onTagsTextChange = onNoteTagsTextChange,
+                    onSave = onSaveNote,
+                    onCancel = onCancelNoteEdit,
+                    onDelete = onDeleteNote,
+                    onDismissDelete = onDismissDeleteNote,
+                    onConfirmDelete = onConfirmDeleteNote,
                 )
             }
         }

@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
             MarkApp(
                 shellViewModelFactory = ShellViewModelFactory(),
                 chatViewModelFactory = ChatViewModelFactory(container),
+                notesViewModelFactory = NotesViewModelFactory(container),
             )
         }
     }
