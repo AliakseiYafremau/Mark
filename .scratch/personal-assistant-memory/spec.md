@@ -63,6 +63,8 @@ Build an assistant-first application with Chat as the main surface, Notes as sha
 - `Reminder State` is minimal in V1: `active` or `done`.
 - `Chat` stores its message history, a `Chat Origin`, and a reference to the triggering `Note` when the Chat was created by a Reminder.
 - `Chat Origin` distinguishes user-started Chats from reminder-started Chats.
+- A new user-started `Chat` is created with the existing time-based placeholder title, then renamed once after the first user message using a short title derived from that message.
+- A reminder-started `Chat` uses the triggering reminder note text as its title.
 - `Message` includes both speaker role and message kind.
 - `Message` kind is modeled explicitly so that plain text, confirmation steps, and system-visible events can appear in the Chat history without overloading plain assistant text.
 - `AssistantChatService` is the main user-driven orchestration service. It handles Chat turns, Note recall, LLM interaction, assistant-created Note changes, clarification on ambiguous matches, and confirmation flows for destructive actions.

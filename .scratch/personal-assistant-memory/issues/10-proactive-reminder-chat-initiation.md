@@ -13,6 +13,6 @@
 ## Closure
 
 - Added `ReminderService` as the application boundary for due reminder delivery, reminder-origin chat creation, and reminder closure.
-- Wired a startup delivery pass in `AppBootstrap`, reusing the existing LLM gateway and chat title format.
+- Wired a startup delivery pass in `AppBootstrap`, reusing the existing LLM gateway; reminder-origin chats now title themselves from the triggering reminder note text.
 - Chose the conservative V1 behavior where due reminders remain active when LLM configuration is incomplete, so delivery can happen later without losing the reminder.
 - Verified with `bash ./run-tests.sh` on 2026-08-12.

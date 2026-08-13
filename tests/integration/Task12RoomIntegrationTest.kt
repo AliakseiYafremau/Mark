@@ -76,6 +76,7 @@ class Task12RoomIntegrationTest {
         val clock = FixedClock(Instant.parse("2026-08-06T09:14:00Z"))
         val idGenerator = SequenceIdGenerator()
         val llmGateway = QueueGateway(
+            AssistantReply("Aisle seats"),
             ToolCallRequest(
                 toolName = "create_note",
                 arguments = mapOf(
@@ -133,6 +134,7 @@ class Task12RoomIntegrationTest {
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = QueueGateway(
+                AssistantReply("Call mom"),
                 ToolCallRequest(
                     toolName = "delete_note",
                     arguments = mapOf("query" to "call mom"),
@@ -226,6 +228,7 @@ class Task12RoomIntegrationTest {
 
         assertEquals(1, result.deliveredChatIds.size)
         val deliveredChat = chatRepository.list().single()
+        assertEquals("Call the dentist", deliveredChat.title)
         assertEquals(ChatOrigin.REMINDER, deliveredChat.origin)
         assertEquals("note-1", deliveredChat.triggerNoteId)
         assertEquals(1, deliveredChat.messages.size)
@@ -234,6 +237,33 @@ class Task12RoomIntegrationTest {
         val savedReminder = noteRepository.list().single()
         assertEquals(ReminderState.DONE, savedReminder.reminderState)
         assertEquals(Instant.parse("2026-08-12T08:30:00Z"), savedReminder.reminderTime)
+    }
+
+    @Test
+    fun firstUserMessageRenamesFreshChatThroughRoom() {
+        val clock = FixedClock(Instant.parse("2026-08-06T09:14:00Z"))
+        val idGenerator = SequenceIdGenerator()
+        val llmGateway = QueueGateway(
+            AssistantReply("Travel checklist"),
+            AssistantReply("Start with passport and tickets."),
+            AssistantReply("Also check your charger."),
+        )
+        val service = AssistantChatService(
+            chatRepository = chatRepository,
+            settingsRepository = settingsRepository,
+            llmGateway = llmGateway,
+            toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
+            clock = clock,
+            idGenerator = idGenerator,
+        )
+
+        val chat = service.listChats().single()
+        val firstTurn = service.sendMessage(chat.id, "Help me prepare for travel")
+        val secondTurn = service.sendMessage(chat.id, "What else?")
+
+        assertEquals("Travel checklist", firstTurn.chat.title)
+        assertEquals("Travel checklist", secondTurn.chat.title)
+        assertEquals("Travel checklist", chatRepository.list().single().title)
     }
 }
 

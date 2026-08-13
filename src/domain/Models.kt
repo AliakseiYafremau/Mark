@@ -212,7 +212,7 @@ class Message private constructor(
 
 class Chat private constructor(
     val id: String,
-    val title: String,
+    title: String,
     val origin: ChatOrigin,
     val triggerNoteId: String?,
     messages: List<Message>,
@@ -223,6 +223,8 @@ class Chat private constructor(
     private val storedMessages = messages.toMutableList()
     val messages: List<Message>
         get() = storedMessages.toList()
+    var title: String = normalizeTitle(title)
+        private set
     var pendingInteraction: PendingInteraction? = pendingInteraction
         private set
     var updatedAt: Instant = updatedAt
@@ -243,6 +245,11 @@ class Chat private constructor(
 
     fun clearPendingInteraction() {
         pendingInteraction = null
+    }
+
+    fun rename(title: String, now: Instant) {
+        this.title = normalizeTitle(title)
+        updatedAt = now
     }
 
     companion object {

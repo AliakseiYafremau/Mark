@@ -4,8 +4,6 @@ import domain.Chat
 import domain.Message
 import domain.Note
 import domain.ReminderState
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 class ReminderService(
     private val chatRepository: ChatRepository,
@@ -16,8 +14,6 @@ class ReminderService(
     private val idGenerator: IdGenerator,
     private val logger: AppLogger = NoOpAppLogger,
 ) {
-    private val chatTitleFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-
     fun deliverDueReminders(): ReminderDeliveryResult {
         val now = clock.now()
         val settings = settingsRepository.load()
@@ -53,11 +49,9 @@ class ReminderService(
     }
 
     private fun createReminderChat(reminder: Note, now: java.time.Instant): Chat {
-        val existingChats = chatRepository.list()
-        val baseTitle = chatTitleFormatter.format(now.atZone(ZoneOffset.UTC))
         return Chat.createReminderStartedChat(
             id = idGenerator.newId(),
-            title = nextChatTitle(existingChats, baseTitle),
+            title = reminder.text,
             triggerNoteId = reminder.id,
             now = now,
         )
@@ -111,13 +105,5 @@ class ReminderService(
                 note.reminderTime!! <= now &&
                 note.reminderState == ReminderState.ACTIVE
         }
-    }
-
-    private fun nextChatTitle(existingChats: List<Chat>, baseTitle: String): String {
-        val matchingTitles = existingChats.map { it.title }.filter { it == baseTitle || it.startsWith("$baseTitle (") }
-        if (matchingTitles.isEmpty()) {
-            return baseTitle
-        }
-        return "$baseTitle (${matchingTitles.size + 1})"
     }
 }
