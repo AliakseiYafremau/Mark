@@ -253,6 +253,8 @@ class Chat private constructor(
     }
 
     companion object {
+        private const val serialVersionUID: Long = 2072908942093413181L
+
         fun createUserStartedChat(id: String, title: String, now: Instant): Chat {
             return Chat(
                 id = id,
