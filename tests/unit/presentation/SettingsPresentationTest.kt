@@ -3,6 +3,7 @@ package tests.unit.presentation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -146,6 +147,39 @@ class SettingsPresentationTest {
 
         composeRule.onAllNodesWithTag("settings-model-selector").assertCountEquals(1)
         composeRule.onAllNodesWithText("API key").assertCountEquals(1)
+    }
+
+    @Test
+    fun settingsDialogOpensProviderDropdownOptions() {
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsDialog(
+                    uiState = SettingsUiState(
+                        theme = AppTheme.SYSTEM,
+                        locale = AppLocale.ENGLISH,
+                        selectedProviderId = "Preview",
+                        providerOptions = listOf(
+                            SettingsOption("Preview", "Preview"),
+                            SettingsOption("Groq", "Groq"),
+                        ),
+                        modelOptions = emptyList(),
+                        showModelSelector = false,
+                        showApiKeyField = false,
+                    ),
+                    strings = Strings(AppLocale.ENGLISH),
+                    onDismiss = {},
+                    onThemeSelected = {},
+                    onLocaleSelected = {},
+                    onProviderSelected = {},
+                    onModelSelected = {},
+                    onApiKeyChanged = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings-provider-selector").performClick()
+
+        composeRule.onNodeWithText("Groq").assertIsDisplayed()
     }
 }
 
