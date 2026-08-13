@@ -14,6 +14,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -331,7 +332,10 @@ private fun SelectionField(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(tag)
-                .menuAnchor(),
+                .menuAnchor(
+                    type = MenuAnchorType.Companion.PrimaryNotEditable,
+                    enabled = true,
+                ),
         )
         ExposedDropdownMenu(
             expanded = expanded,
