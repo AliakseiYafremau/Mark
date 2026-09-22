@@ -80,6 +80,14 @@ private val groqProvider = SupportedProvider(
             id = "llama-3.3-70b-versatile",
             label = "llama-3.3-70b-versatile",
         ),
+        SettingsOption(
+            id = "llama-3.1-8b-instant",
+            label = "llama-3.1-8b-instant",
+        ),
+        SettingsOption(
+            id = "openai/gpt-oss-120b",
+            label = "openai/gpt-oss-120b",
+        ),
     ),
     requiresApiKey = true,
 )
