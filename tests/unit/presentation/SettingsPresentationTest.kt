@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextReplacement
 import app.AppContainer
 import application.AssistantChatService
 import application.AssistantReply
@@ -79,6 +80,47 @@ class SettingsPresentationTest {
         assertEquals("groq-secret", repository.settings.llmConfiguration.apiKey)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun settingsViewModelSavesCustomModelName() = runTest {
+        val repository = RecordingSettingsRepository(
+            AppSettings.create(
+                llmConfiguration = LlmConfiguration.create("Groq", "llama-3.3-70b-versatile", "groq-secret"),
+                theme = AppTheme.SYSTEM,
+                locale = AppLocale.ENGLISH,
+            ),
+        )
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val viewModel = SettingsViewModel(
+            container = buildSettingsContainer(repository),
+            dispatcher = dispatcher,
+        )
+
+        viewModel.selectModel("openai/gpt-oss-120b")
+        advanceUntilIdle()
+
+        assertEquals("Groq", repository.settings.llmConfiguration.provider)
+        assertEquals("openai/gpt-oss-120b", repository.settings.llmConfiguration.model)
+        assertEquals("groq-secret", repository.settings.llmConfiguration.apiKey)
+    }
+
+    @Test
+    fun settingsViewModelKeepsSavedCustomModelName() {
+        val repository = RecordingSettingsRepository(
+            AppSettings.create(
+                llmConfiguration = LlmConfiguration.create("Groq", "openai/gpt-oss-120b", "groq-secret"),
+                theme = AppTheme.SYSTEM,
+                locale = AppLocale.ENGLISH,
+            ),
+        )
+
+        val viewModel = SettingsViewModel(
+            container = buildSettingsContainer(repository),
+        )
+
+        assertEquals("openai/gpt-oss-120b", viewModel.uiState.value.selectedModelId)
+    }
+
     @Test
     fun settingsDialogHidesIrrelevantProviderFields() {
         composeRule.setContent {
@@ -147,6 +189,44 @@ class SettingsPresentationTest {
 
         composeRule.onAllNodesWithTag("settings-model-selector").assertCountEquals(1)
         composeRule.onAllNodesWithText("API key").assertCountEquals(1)
+    }
+
+    @Test
+    fun settingsDialogAcceptsCustomModelText() {
+        var selectedModel = ""
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsDialog(
+                    uiState = SettingsUiState(
+                        theme = AppTheme.SYSTEM,
+                        locale = AppLocale.ENGLISH,
+                        selectedProviderId = "Groq",
+                        selectedModelId = "llama-3.3-70b-versatile",
+                        apiKey = "secret",
+                        providerOptions = listOf(
+                            SettingsOption("Preview", "Preview"),
+                            SettingsOption("Groq", "Groq"),
+                        ),
+                        modelOptions = listOf(
+                            SettingsOption("llama-3.3-70b-versatile", "llama-3.3-70b-versatile"),
+                        ),
+                        showModelSelector = true,
+                        showApiKeyField = true,
+                    ),
+                    strings = Strings(AppLocale.ENGLISH),
+                    onDismiss = {},
+                    onThemeSelected = {},
+                    onLocaleSelected = {},
+                    onProviderSelected = {},
+                    onModelSelected = { model -> selectedModel = model },
+                    onApiKeyChanged = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings-model-selector").performTextReplacement("openai/gpt-oss-120b")
+
+        assertEquals("openai/gpt-oss-120b", selectedModel)
     }
 
     @Test

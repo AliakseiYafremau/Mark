@@ -108,9 +108,9 @@ class SettingsViewModel(
         val selectedProvider = providerById(providerId) ?: return
         val selectedSettings = container.settingsService.selectProvider(selectedProvider.id)
         val selectedConfiguration = selectedSettings.llmConfiguration
-        val selectedModelId = selectedProvider.models.firstOrNull { option ->
-            option.id == selectedConfiguration.model
-        }?.id ?: selectedProvider.models.firstOrNull()?.id.orEmpty()
+        val selectedModelId = selectedConfiguration.model.ifBlank {
+            selectedProvider.models.firstOrNull()?.id.orEmpty()
+        }
         _uiState.value = buildState(
             theme = _uiState.value.theme,
             locale = _uiState.value.locale,
@@ -134,9 +134,9 @@ class SettingsViewModel(
     private fun buildInitialState(): SettingsUiState {
         val settings = container.settingsService.load()
         val provider = providerById(settings.llmConfiguration.provider) ?: previewProvider
-        val modelId = provider.models.firstOrNull { option ->
-            option.id == settings.llmConfiguration.model
-        }?.id ?: provider.models.firstOrNull()?.id.orEmpty()
+        val modelId = settings.llmConfiguration.model.ifBlank {
+            provider.models.firstOrNull()?.id.orEmpty()
+        }
         return buildState(
             theme = settings.theme,
             locale = settings.locale,
@@ -270,11 +270,11 @@ fun SettingsDialog(
                     tag = "settings-provider-selector",
                 )
                 if (uiState.showModelSelector) {
-                    SelectionField(
+                    EditableSelectionField(
                         label = strings.text("settings.model"),
-                        value = uiState.modelOptions.firstOrNull { option -> option.id == uiState.selectedModelId }?.label.orEmpty(),
+                        value = uiState.selectedModelId,
                         options = uiState.modelOptions,
-                        onSelected = onModelSelected,
+                        onValueChange = onModelSelected,
                         tag = "settings-model-selector",
                     )
                 }
@@ -305,6 +305,58 @@ fun SettingsDialog(
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditableSelectionField(
+    label: String,
+    value: String,
+    options: List<SettingsOption>,
+    onValueChange: (String) -> Unit,
+    tag: String,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("${tag}-container"),
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(tag)
+                .menuAnchor(
+                    type = MenuAnchorType.Companion.PrimaryEditable,
+                    enabled = true,
+                ),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onValueChange(option.id)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
