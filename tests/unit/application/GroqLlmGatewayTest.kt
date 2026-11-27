@@ -96,6 +96,53 @@ class GroqLlmGatewayTest {
         assertTrue(transport.requestBody.contains("\"role\":\"tool\""))
         assertTrue(transport.requestBody.contains("\"tool_call_id\":\"call-1\""))
     }
+
+    @Test
+    fun groqGatewayRemapsDeprecatedLlama31InstantModel() {
+        val transport = RecordingTransport(
+            responseBody =
+                """
+                {
+                  "choices": [
+                    {
+                      "message": {
+                        "content": "ok"
+                      }
+                    }
+                  ]
+                }
+                """.trimIndent(),
+        )
+        val gateway = GroqLlmGateway(transport = transport)
+        val now = Instant.parse("2026-08-13T09:00:00Z")
+        val chat = Chat.createUserStartedChat(
+            id = "chat-1",
+            title = "Question",
+            now = now,
+        ).apply {
+            addMessage(
+                Message.userPlainText(
+                    id = "message-1",
+                    text = "hello",
+                    createdAt = now,
+                ),
+            )
+        }
+
+        gateway.respond(
+            LlmRequest(
+                configuration = LlmConfiguration.create("Groq", "llama-3.1-8b-instant", "secret"),
+                conversation = chat,
+                latestUserMessage = "hello",
+                availableTools = emptyList(),
+                toolResults = emptyList(),
+                executedToolCalls = emptyList(),
+            ),
+        )
+
+        assertTrue(transport.requestBody.contains("\"model\":\"llama-3.3-70b-versatile\""))
+        assertFalse(transport.requestBody.contains("llama-3.1-8b-instant"))
+    }
 }
 
 private class RecordingTransport(

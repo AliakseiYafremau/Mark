@@ -85,10 +85,11 @@ class GroqLlmGateway(
     }
 
     override fun respond(request: LlmRequest): LlmOutcome {
+        val model = groqModelFor(request.configuration.model)
         logger.info(
             event = "llm.groq.request.started",
             metadata = mapOf(
-                "model" to request.configuration.model,
+                "model" to model,
                 "message_count" to request.conversation.messages.size.toString(),
                 "tool_count" to request.availableTools.size.toString(),
             ),
@@ -97,20 +98,20 @@ class GroqLlmGateway(
             val responseBody = transport.postJson(
                 url = endpoint,
                 apiKey = request.configuration.apiKey,
-                body = buildRequestBody(request),
+                body = buildRequestBody(request, model),
             )
             parseResponse(responseBody)
         } catch (error: Exception) {
             logger.error(
                 event = "llm.groq.request.failed",
-                metadata = mapOf("model" to request.configuration.model),
+                metadata = mapOf("model" to model),
                 error = error,
             )
             LlmError("Groq request failed: ${error.message ?: error::class.simpleName.orEmpty()}")
         }
     }
 
-    private fun buildRequestBody(request: LlmRequest): String {
+    private fun buildRequestBody(request: LlmRequest, model: String): String {
         val messageJson = buildList {
             add(jsonObject(mapOf("role" to jsonString("system"), "content" to jsonString(SYSTEM_PROMPT))))
             request.conversation.messages.forEach { message ->
@@ -124,7 +125,7 @@ class GroqLlmGateway(
 
         return jsonObject(
             mapOf(
-                "model" to jsonString(request.configuration.model),
+                "model" to jsonString(model),
                 "messages" to jsonArray(messageJson),
                 "tools" to jsonArray(request.availableTools.map(::toolSpecificationJson)),
                 "tool_choice" to jsonString("auto"),
@@ -228,6 +229,13 @@ class GroqLlmGateway(
                 ),
             ),
         )
+    }
+
+    private fun groqModelFor(model: String): String {
+        return when (model.trim()) {
+            "llama-3.1-8b-instant" -> "llama-3.3-70b-versatile"
+            else -> model
+        }
     }
 
     private fun parseResponse(responseBody: String): LlmOutcome {

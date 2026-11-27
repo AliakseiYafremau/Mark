@@ -79,7 +79,7 @@ class SettingsPresentationTest {
         assertEquals("llama-3.3-70b-versatile", repository.settings.llmConfiguration.model)
         assertEquals("groq-secret", repository.settings.llmConfiguration.apiKey)
         assertEquals(
-            listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b"),
+            listOf("llama-3.3-70b-versatile", "openai/gpt-oss-120b"),
             viewModel.uiState.value.modelOptions.map { option -> option.id },
         )
     }
