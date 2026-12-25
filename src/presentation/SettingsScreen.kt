@@ -49,7 +49,6 @@ data class SettingsOption(
 data class SupportedProvider(
     val id: String,
     val label: String,
-    val models: List<SettingsOption>,
     val requiresApiKey: Boolean,
 )
 
@@ -68,23 +67,12 @@ data class SettingsUiState(
 private val previewProvider = SupportedProvider(
     id = "Preview",
     label = "Preview",
-    models = emptyList(),
     requiresApiKey = false,
 )
 
 private val groqProvider = SupportedProvider(
     id = "Groq",
     label = "Groq",
-    models = listOf(
-        SettingsOption(
-            id = "llama-3.3-70b-versatile",
-            label = "llama-3.3-70b-versatile",
-        ),
-        SettingsOption(
-            id = "openai/gpt-oss-120b",
-            label = "openai/gpt-oss-120b",
-        ),
-    ),
     requiresApiKey = true,
 )
 
@@ -113,7 +101,7 @@ class SettingsViewModel(
         val selectedSettings = container.settingsService.selectProvider(selectedProvider.id)
         val selectedConfiguration = selectedSettings.llmConfiguration
         val selectedModelId = selectedConfiguration.model.ifBlank {
-            selectedProvider.models.firstOrNull()?.id.orEmpty()
+            container.settingsService.availableModels(selectedProvider.id).firstOrNull()?.id.orEmpty()
         }
         _uiState.value = buildState(
             theme = _uiState.value.theme,
@@ -139,7 +127,7 @@ class SettingsViewModel(
         val settings = container.settingsService.load()
         val provider = providerById(settings.llmConfiguration.provider) ?: previewProvider
         val modelId = settings.llmConfiguration.model.ifBlank {
-            provider.models.firstOrNull()?.id.orEmpty()
+            container.settingsService.availableModels(provider.id).firstOrNull()?.id.orEmpty()
         }
         return buildState(
             theme = settings.theme,
@@ -157,6 +145,7 @@ class SettingsViewModel(
         modelId: String,
         apiKey: String,
     ): SettingsUiState {
+        val models = container.settingsService.availableModels(provider.id)
         return SettingsUiState(
             theme = theme,
             locale = locale,
@@ -164,8 +153,8 @@ class SettingsViewModel(
             selectedModelId = modelId,
             apiKey = apiKey,
             providerOptions = supportedProviders.map { SettingsOption(id = it.id, label = it.label) },
-            modelOptions = provider.models,
-            showModelSelector = provider.models.isNotEmpty(),
+            modelOptions = models.map { SettingsOption(it.id, it.id) },
+            showModelSelector = models.isNotEmpty(),
             showApiKeyField = provider.requiresApiKey,
         )
     }

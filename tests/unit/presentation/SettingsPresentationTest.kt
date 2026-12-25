@@ -18,6 +18,8 @@ import application.ChatRepository
 import application.Clock
 import application.IdGenerator
 import application.LlmGateway
+import application.LlmModelCatalog
+import application.LlmModelDefinition
 import application.LlmRequest
 import application.NoteRepository
 import application.NotesService
@@ -69,17 +71,17 @@ class SettingsPresentationTest {
         viewModel.selectTheme(AppTheme.DARK)
         viewModel.selectLocale(AppLocale.SPANISH)
         viewModel.selectProvider("Groq")
-        viewModel.selectModel("llama-3.3-70b-versatile")
+        viewModel.selectModel(LlmModelCatalog.groq.defaultModel.id)
         viewModel.updateApiKey("groq-secret")
         advanceUntilIdle()
 
         assertEquals(AppTheme.DARK, repository.settings.theme)
         assertEquals(AppLocale.SPANISH, repository.settings.locale)
         assertEquals("Groq", repository.settings.llmConfiguration.provider)
-        assertEquals("llama-3.3-70b-versatile", repository.settings.llmConfiguration.model)
+        assertEquals(LlmModelCatalog.groq.defaultModel.id, repository.settings.llmConfiguration.model)
         assertEquals("groq-secret", repository.settings.llmConfiguration.apiKey)
         assertEquals(
-            listOf("llama-3.3-70b-versatile", "openai/gpt-oss-120b"),
+            LlmModelCatalog.groq.models.map { it.id },
             viewModel.uiState.value.modelOptions.map { option -> option.id },
         )
     }
@@ -89,7 +91,7 @@ class SettingsPresentationTest {
     fun settingsViewModelSavesCustomModelName() = runTest {
         val repository = RecordingSettingsRepository(
             AppSettings.create(
-                llmConfiguration = LlmConfiguration.create("Groq", "llama-3.3-70b-versatile", "groq-secret"),
+                llmConfiguration = LlmConfiguration.create("Groq", LlmModelCatalog.groq.defaultModel.id, "groq-secret"),
                 theme = AppTheme.SYSTEM,
                 locale = AppLocale.ENGLISH,
             ),
@@ -100,11 +102,11 @@ class SettingsPresentationTest {
             dispatcher = dispatcher,
         )
 
-        viewModel.selectModel("openai/gpt-oss-120b")
+        viewModel.selectModel("custom/model")
         advanceUntilIdle()
 
         assertEquals("Groq", repository.settings.llmConfiguration.provider)
-        assertEquals("openai/gpt-oss-120b", repository.settings.llmConfiguration.model)
+        assertEquals("custom/model", repository.settings.llmConfiguration.model)
         assertEquals("groq-secret", repository.settings.llmConfiguration.apiKey)
     }
 
@@ -112,7 +114,7 @@ class SettingsPresentationTest {
     fun settingsViewModelKeepsSavedCustomModelName() {
         val repository = RecordingSettingsRepository(
             AppSettings.create(
-                llmConfiguration = LlmConfiguration.create("Groq", "openai/gpt-oss-120b", "groq-secret"),
+                llmConfiguration = LlmConfiguration.create("Groq", "custom/model", "groq-secret"),
                 theme = AppTheme.SYSTEM,
                 locale = AppLocale.ENGLISH,
             ),
@@ -122,7 +124,26 @@ class SettingsPresentationTest {
             container = buildSettingsContainer(repository),
         )
 
-        assertEquals("openai/gpt-oss-120b", viewModel.uiState.value.selectedModelId)
+        assertEquals("custom/model", viewModel.uiState.value.selectedModelId)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun settingsViewModelUsesReplacementCatalogForOptionsAndDefault() = runTest {
+        val catalog = LlmModelCatalog(listOf(LlmModelDefinition("replacement/model", 8192)))
+        val repository = RecordingSettingsRepository(AppSettings.defaults())
+        val viewModel = SettingsViewModel(
+            container = buildSettingsContainer(repository, catalog),
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        viewModel.selectProvider("Groq")
+        viewModel.updateApiKey("secret")
+        advanceUntilIdle()
+
+        assertEquals("replacement/model", viewModel.uiState.value.selectedModelId)
+        assertEquals(listOf("replacement/model"), viewModel.uiState.value.modelOptions.map { it.id })
+        assertEquals("replacement/model", repository.settings.llmConfiguration.model)
     }
 
     @Test
@@ -168,14 +189,14 @@ class SettingsPresentationTest {
                         theme = AppTheme.SYSTEM,
                         locale = AppLocale.ENGLISH,
                         selectedProviderId = "Groq",
-                        selectedModelId = "llama-3.3-70b-versatile",
+                        selectedModelId = LlmModelCatalog.groq.defaultModel.id,
                         apiKey = "secret",
                         providerOptions = listOf(
                             SettingsOption("Preview", "Preview"),
                             SettingsOption("Groq", "Groq"),
                         ),
                         modelOptions = listOf(
-                            SettingsOption("llama-3.3-70b-versatile", "llama-3.3-70b-versatile"),
+                            SettingsOption(LlmModelCatalog.groq.defaultModel.id, LlmModelCatalog.groq.defaultModel.id),
                         ),
                         showModelSelector = true,
                         showApiKeyField = true,
@@ -205,14 +226,14 @@ class SettingsPresentationTest {
                         theme = AppTheme.SYSTEM,
                         locale = AppLocale.ENGLISH,
                         selectedProviderId = "Groq",
-                        selectedModelId = "llama-3.3-70b-versatile",
+                        selectedModelId = LlmModelCatalog.groq.defaultModel.id,
                         apiKey = "secret",
                         providerOptions = listOf(
                             SettingsOption("Preview", "Preview"),
                             SettingsOption("Groq", "Groq"),
                         ),
                         modelOptions = listOf(
-                            SettingsOption("llama-3.3-70b-versatile", "llama-3.3-70b-versatile"),
+                            SettingsOption(LlmModelCatalog.groq.defaultModel.id, LlmModelCatalog.groq.defaultModel.id),
                         ),
                         showModelSelector = true,
                         showApiKeyField = true,
@@ -228,9 +249,9 @@ class SettingsPresentationTest {
             }
         }
 
-        composeRule.onNodeWithTag("settings-model-selector").performTextReplacement("openai/gpt-oss-120b")
+        composeRule.onNodeWithTag("settings-model-selector").performTextReplacement("custom/model")
 
-        assertEquals("openai/gpt-oss-120b", selectedModel)
+        assertEquals("custom/model", selectedModel)
     }
 
     @Test
@@ -267,7 +288,10 @@ class SettingsPresentationTest {
     }
 }
 
-private fun buildSettingsContainer(settingsRepository: SettingsRepository): AppContainer {
+private fun buildSettingsContainer(
+    settingsRepository: SettingsRepository,
+    modelCatalog: LlmModelCatalog = LlmModelCatalog.groq,
+): AppContainer {
     val noteRepository = SettingsInMemoryNoteRepository()
     val chatRepository = SettingsInMemoryChatRepository()
     val clock = SettingsFixedClock()
@@ -290,7 +314,7 @@ private fun buildSettingsContainer(settingsRepository: SettingsRepository): AppC
             clock = clock,
             idGenerator = idGenerator,
         ),
-        settingsService = SettingsService(settingsRepository),
+        settingsService = SettingsService(settingsRepository, modelCatalog = modelCatalog),
     )
 }
 

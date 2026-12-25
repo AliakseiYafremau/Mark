@@ -13,7 +13,12 @@ data class SettingsSaveResult(
 class SettingsService(
     private val settingsRepository: SettingsRepository,
     private val logger: AppLogger = NoOpAppLogger,
+    private val modelCatalog: LlmModelCatalog = LlmModelCatalog.groq,
 ) {
+    fun availableModels(provider: String): List<LlmModelDefinition> {
+        return if (provider.equals("Groq", ignoreCase = true)) modelCatalog.models else emptyList()
+    }
+
     fun load(): AppSettings {
         val settings = settingsRepository.load()
         logger.debug(
@@ -68,4 +73,5 @@ class SettingsService(
         )
         return SettingsSaveResult(settings = settings, llmSaved = llmSaved)
     }
+
 }

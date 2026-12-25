@@ -5,6 +5,10 @@ import adapters.JsonHttpTransport
 import application.AssistantReply
 import application.ExecutedToolCall
 import application.LlmRequest
+import application.LlmModelCatalog
+import application.LlmModelDefinition
+import application.LlmError
+import application.ToolCallRequest
 import application.LlmToolArgument
 import application.LlmToolSpecification
 import application.ToolResult
@@ -52,7 +56,7 @@ class GroqLlmGatewayTest {
 
         val outcome = gateway.respond(
             LlmRequest(
-                configuration = LlmConfiguration.create("Groq", "llama-3.3-70b-versatile", "secret"),
+                configuration = LlmConfiguration.create("Groq", LlmModelCatalog.groq.defaultModel.id, "secret"),
                 conversation = chat,
                 latestUserMessage = "что такое Кассандра?",
                 availableTools = listOf(
@@ -98,51 +102,78 @@ class GroqLlmGatewayTest {
     }
 
     @Test
-    fun groqGatewayRemapsDeprecatedLlama31InstantModel() {
-        val transport = RecordingTransport(
-            responseBody =
-                """
-                {
-                  "choices": [
-                    {
-                      "message": {
-                        "content": "ok"
-                      }
-                    }
-                  ]
-                }
-                """.trimIndent(),
-        )
-        val gateway = GroqLlmGateway(transport = transport)
-        val now = Instant.parse("2026-08-13T09:00:00Z")
-        val chat = Chat.createUserStartedChat(
-            id = "chat-1",
-            title = "Question",
-            now = now,
-        ).apply {
-            addMessage(
-                Message.userPlainText(
-                    id = "message-1",
-                    text = "hello",
-                    createdAt = now,
-                ),
+    fun groqGatewayUsesEveryCatalogModelWithoutRemappingAndExcludesReasoning() {
+        LlmModelCatalog.groq.models.forEach { model ->
+            val transport = RecordingTransport("""{"choices":[{"message":{"content":"ok","reasoning":"private"}}]}""")
+            val outcome = GroqLlmGateway(transport = transport).respond(request(model.id))
+
+            assertEquals(AssistantReply("ok"), outcome)
+            assertTrue(transport.requestBody.contains("\"model\":\"${model.id}\""))
+            assertTrue(transport.requestBody.contains("\"include_reasoning\":false"))
+        }
+    }
+
+    @Test
+    fun groqGatewayUsesReplacementCatalogRequestSettings() {
+        val catalog = LlmModelCatalog(listOf(LlmModelDefinition("replacement/model", 8192, includeReasoning = false)))
+        val transport = RecordingTransport("""{"choices":[{"message":{"content":"ok"}}]}""")
+
+        GroqLlmGateway(transport = transport, modelCatalog = catalog).respond(request(catalog.defaultModel.id))
+
+        assertTrue(transport.requestBody.contains("\"model\":\"replacement/model\""))
+        assertTrue(transport.requestBody.contains("\"include_reasoning\":false"))
+    }
+
+    @Test
+    fun groqGatewayPassesCustomModelWithoutCatalogSpecificOptions() {
+        val transport = RecordingTransport("""{"choices":[{"message":{"content":"ok"}}]}""")
+
+        GroqLlmGateway(transport = transport).respond(request("custom/model"))
+
+        assertTrue(transport.requestBody.contains("\"model\":\"custom/model\""))
+        assertFalse(transport.requestBody.contains("include_reasoning"))
+    }
+
+    @Test
+    fun groqGatewayParsesToolCallsForEveryCatalogModel() {
+        LlmModelCatalog.groq.models.forEach { model ->
+            val transport = RecordingTransport(
+                """{"choices":[{"message":{"content":null,"tool_calls":[{"id":"call-1","function":{"name":"search_notes","arguments":"{\"query\":\"plans\"}"}}]}}]}""",
             )
+
+            val outcome = GroqLlmGateway(transport = transport).respond(request(model.id))
+
+            assertEquals(ToolCallRequest("search_notes", mapOf("query" to "plans"), "call-1"), outcome)
+        }
+    }
+
+    @Test
+    fun groqGatewayReportsProviderFailureWithoutFallingBackToAnotherModel() {
+        var calls = 0
+        val transport = object : JsonHttpTransport {
+            override fun postJson(url: String, apiKey: String, body: String): String {
+                calls++
+                throw IllegalStateException("rate limited")
+            }
         }
 
-        gateway.respond(
-            LlmRequest(
-                configuration = LlmConfiguration.create("Groq", "llama-3.1-8b-instant", "secret"),
-                conversation = chat,
-                latestUserMessage = "hello",
-                availableTools = emptyList(),
-                toolResults = emptyList(),
-                executedToolCalls = emptyList(),
-            ),
-        )
+        val outcome = GroqLlmGateway(transport = transport).respond(request(LlmModelCatalog.groq.defaultModel.id))
 
-        assertTrue(transport.requestBody.contains("\"model\":\"llama-3.3-70b-versatile\""))
-        assertFalse(transport.requestBody.contains("llama-3.1-8b-instant"))
+        assertTrue(outcome is LlmError)
+        assertEquals(1, calls)
     }
+
+    private fun request(modelId: String): LlmRequest {
+        return LlmRequest(
+            configuration = LlmConfiguration.create("Groq", modelId, "secret"),
+            conversation = Chat.createUserStartedChat("chat-1", "Question", Instant.parse("2026-08-13T09:00:00Z")),
+            latestUserMessage = "hello",
+            availableTools = listOf(LlmToolSpecification("search_notes", "Search notes", emptyList())),
+            toolResults = emptyList(),
+            executedToolCalls = emptyList(),
+        )
+    }
+
 }
 
 private class RecordingTransport(

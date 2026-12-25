@@ -67,7 +67,7 @@ class ApplicationServicesTest {
     fun settingsServiceSavesCurrentProviderConfigurationEvenWhenItIsIncomplete() {
         val repository = mockk<SettingsRepository>()
         val existingSettings = AppSettings.create(
-            llmConfiguration = LlmConfiguration.create("Groq", "llama-3.3-70b-versatile", "groq-secret"),
+            llmConfiguration = LlmConfiguration.create("Groq", "test-model", "groq-secret"),
             theme = AppTheme.DARK,
             locale = AppLocale.ENGLISH,
         )

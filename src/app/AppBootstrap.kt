@@ -14,6 +14,7 @@ import application.AppLogger
 import application.AssistantChatService
 import application.AssistantToolBus
 import application.LogLevel
+import application.LlmModelCatalog
 import application.NotesService
 import application.NoOpAppLogger
 import application.ReminderService
@@ -28,13 +29,15 @@ class AppBootstrap(
         logger.info("app.bootstrap.started")
         val database = MarkDatabase.create(context)
         val settingsRepository = RoomBackedSettingsRepository(database.settingsDao(), logger)
+        val modelCatalog = LlmModelCatalog.groq
+        val settingsService = SettingsService(settingsRepository, logger, modelCatalog)
         val noteRepository = RoomBackedNoteRepository(database.noteDao(), logger)
         val chatRepository = RoomBackedChatRepository(database.chatDao(), logger)
         val clock = SystemClock()
         val idGenerator = UuidGenerator()
         val llmGateway = ProviderRoutingLlmGateway(
             providers = listOf(
-                GroqLlmGateway(logger = logger),
+                GroqLlmGateway(logger = logger, modelCatalog = modelCatalog),
                 LocalPreviewLlmGateway(logger),
             ),
             logger = logger,
@@ -61,7 +64,7 @@ class AppBootstrap(
                 idGenerator = idGenerator,
                 logger = logger,
             ),
-            settingsService = SettingsService(settingsRepository, logger),
+            settingsService = settingsService,
         )
         ReminderService(
             chatRepository = chatRepository,

@@ -24,6 +24,7 @@ flowchart TB
         Chat["AssistantChatService<br/>Чат и цикл вызовов AI"]
         Notes["NotesService<br/>Ручная работа с Notes"]
         Settings["SettingsService<br/>Настройки"]
+        Catalog["LlmModelCatalog<br/>Модели и параметры запросов"]
         Reminders["ReminderService<br/>Доставка Reminders"]
         Tools["AssistantToolBus<br/>Поиск и изменение Notes"]
         Repos["ChatRepository<br/>NoteRepository<br/>SettingsRepository"]
@@ -52,6 +53,7 @@ flowchart TB
     Chat --> LLM
     Notes --> Repos
     Settings --> Repos
+    Settings --> Catalog
     Tools --> Repos
     Reminders --> Repos
     Reminders --> LLM
@@ -67,9 +69,12 @@ flowchart TB
     Routing --> Groq
     Routing --> Preview
     Groq -->|HTTPS| API
+    Groq --> Catalog
 ```
 
-`src/app/AppBootstrap.kt` создаёт базу, адаптеры, часы (`SystemClock`), генератор идентификаторов (`UuidGenerator`) и сервисы. `AppContainer` передаёт три сервиса — Chat, Notes и Settings — в presentation. `MainActivity` запускает эту сборку и Compose-интерфейс. `ReminderService` вызывается отдельно во время сборки.
+`src/app/AppBootstrap.kt` создаёт базу, адаптеры, часы (`SystemClock`), генератор идентификаторов (`UuidGenerator`) и сервисы. Один каталог моделей передаётся в `SettingsService` и `GroqLlmGateway`. Сохранённый выбор модели не изменяется автоматически при запуске или обновлении каталога. `AppContainer` передаёт три сервиса — Chat, Notes и Settings — в presentation. `MainActivity` запускает эту сборку и Compose-интерфейс. `ReminderService` вызывается отдельно во время сборки.
+
+Список моделей, порядок выбора по умолчанию, контекстное окно, признак preview, справочные квоты и параметры запросов находятся в [LlmModelCatalog](../src/application/LlmModelCatalog.kt). UI получает список через `SettingsService.availableModels()`, а адаптер использует параметры выбранной модели без скрытой подмены её ID. Ручной ввод других ID сохранён. `SettingsService` загружает и сохраняет выбранный ID без подмены, включая модели вне каталога. Локальный `Preview` остаётся отдельным провайдером с шаблонными ответами; признак preview у модели Groq означает статус модели у провайдера.
 
 Presentation обращается к сервисам, а сервисы работают с хранилищем и AI через интерфейсы из application. Domain содержит данные и правила их изменения. Логирование (`AppLogger` / `LogcatAppLogger`), часы и генератор идентификаторов опущены на схеме.
 

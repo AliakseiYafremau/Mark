@@ -8,6 +8,7 @@ import application.LlmGateway
 import application.NoOpAppLogger
 import application.LlmOutcome
 import application.LlmRequest
+import application.LlmModelCatalog
 import application.LlmToolSpecification
 import application.ToolCallRequest
 import domain.Message
@@ -79,13 +80,14 @@ class GroqLlmGateway(
     private val transport: JsonHttpTransport = HttpUrlConnectionTransport(),
     private val endpoint: String = DEFAULT_ENDPOINT,
     private val logger: AppLogger = NoOpAppLogger,
+    private val modelCatalog: LlmModelCatalog = LlmModelCatalog.groq,
 ) : ProviderLlmGateway {
     override fun supports(provider: String): Boolean {
         return provider.equals("groq", ignoreCase = true)
     }
 
     override fun respond(request: LlmRequest): LlmOutcome {
-        val model = groqModelFor(request.configuration.model)
+        val model = request.configuration.model
         logger.info(
             event = "llm.groq.request.started",
             metadata = mapOf(
@@ -124,13 +126,16 @@ class GroqLlmGateway(
         }
 
         return jsonObject(
-            mapOf(
-                "model" to jsonString(model),
-                "messages" to jsonArray(messageJson),
-                "tools" to jsonArray(request.availableTools.map(::toolSpecificationJson)),
-                "tool_choice" to jsonString("auto"),
-                "parallel_tool_calls" to "false",
-            ),
+            buildMap {
+                put("model", jsonString(model))
+                put("messages", jsonArray(messageJson))
+                put("tools", jsonArray(request.availableTools.map(::toolSpecificationJson)))
+                put("tool_choice", jsonString("auto"))
+                put("parallel_tool_calls", "false")
+                modelCatalog.find(model)?.includeReasoning?.let { includeReasoning ->
+                    put("include_reasoning", includeReasoning.toString())
+                }
+            },
         )
     }
 
@@ -229,13 +234,6 @@ class GroqLlmGateway(
                 ),
             ),
         )
-    }
-
-    private fun groqModelFor(model: String): String {
-        return when (model.trim()) {
-            "llama-3.1-8b-instant" -> "llama-3.3-70b-versatile"
-            else -> model
-        }
     }
 
     private fun parseResponse(responseBody: String): LlmOutcome {

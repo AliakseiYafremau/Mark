@@ -50,3 +50,4 @@ This repo is configured as a single-context repo with `CONTEXT.md` at the root a
 ### Engineering docs
 
 - Logging guidance lives in `docs/agents/logging.md`.
+- Project status lives in `docs/status.md`. After completing implementation changes, update it to reflect delivered behavior, remaining limitations, open work, and verification results, with links to the relevant issues. Update the review date and distinguish recorded task completion from checks actually run. Do not describe planned or partially implemented behavior as delivered; update current-state documentation and architecture diagrams only after implementation is complete.
