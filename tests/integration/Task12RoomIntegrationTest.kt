@@ -217,7 +217,8 @@ class Task12RoomIntegrationTest {
             settingsRepository = settingsRepository,
             llmGateway = object : LlmGateway {
                 override fun respond(request: LlmRequest): LlmOutcome {
-                    return AssistantReply("Reminder: ${request.latestUserMessage}")
+                    return if (request.conversation.title == "Title generation") AssistantReply("Dentist reminder")
+                    else AssistantReply("Reminder: Call the dentist")
                 }
             },
             clock = FixedClock(Instant.parse("2026-08-12T09:19:20Z")),
@@ -228,7 +229,7 @@ class Task12RoomIntegrationTest {
 
         assertEquals(1, result.deliveredChatIds.size)
         val deliveredChat = chatRepository.list().single()
-        assertEquals("Call the dentist", deliveredChat.title)
+        assertEquals("Dentist reminder", deliveredChat.title)
         assertEquals(ChatOrigin.REMINDER, deliveredChat.origin)
         assertEquals("note-1", deliveredChat.triggerNoteId)
         assertEquals(1, deliveredChat.messages.size)

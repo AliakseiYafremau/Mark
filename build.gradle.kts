@@ -39,6 +39,7 @@ android {
     sourceSets {
         getByName("main") {
             manifest.srcFile("android/AndroidManifest.xml")
+            res.srcDir("src/presentation/res")
             java.srcDirs(
                 "src/domain",
                 "src/application",
@@ -68,9 +69,11 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest:1.7.3")
     releaseImplementation("androidx.compose.ui:ui-test-manifest:1.7.3")
 
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.room:room-runtime:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 
+    testImplementation("androidx.work:work-testing:2.9.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))
     testImplementation("io.mockk:mockk:1.13.12")

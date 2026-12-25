@@ -11,6 +11,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import application.AppLogger
 import application.ChatRepository
 import application.NoOpAppLogger
@@ -32,6 +35,9 @@ data class StoredChat(
     @ColumnInfo(name = "payload") val payload: ByteArray,
 )
 
+@Entity(tableName = "reminder_notifications")
+data class PendingReminderNotification(@PrimaryKey val chatId: String)
+
 @Entity(tableName = "notes")
 data class StoredNote(
     @PrimaryKey val id: String,
@@ -52,6 +58,26 @@ interface ChatDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun save(chat: StoredChat)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM chats WHERE id = :chatId)")
+    fun exists(chatId: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun enqueueNotification(notification: PendingReminderNotification)
+
+    @Query("SELECT chats.* FROM chats INNER JOIN reminder_notifications ON chats.id = reminder_notifications.chatId ORDER BY created_at_epoch_seconds ASC")
+    fun pendingNotifications(): List<StoredChat>
+
+    @Query("DELETE FROM reminder_notifications WHERE chatId = :chatId")
+    fun notificationPosted(chatId: String)
+
+    @Transaction
+    fun saveWithNotification(chat: StoredChat, reminder: Boolean) {
+        val isNew = !exists(chat.id)
+        save(chat)
+        if (isNew && reminder) enqueueNotification(PendingReminderNotification(chat.id))
+    }
+
 }
 
 @Dao
@@ -76,8 +102,8 @@ interface SettingsDao {
 }
 
 @Database(
-    entities = [StoredChat::class, StoredNote::class, StoredSettings::class],
-    version = 1,
+    entities = [StoredChat::class, StoredNote::class, StoredSettings::class, PendingReminderNotification::class],
+    version = 2,
     exportSchema = false,
 )
 abstract class MarkDatabase : RoomDatabase() {
@@ -86,6 +112,12 @@ abstract class MarkDatabase : RoomDatabase() {
     abstract fun settingsDao(): SettingsDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS reminder_notifications (chatId TEXT NOT NULL, PRIMARY KEY(chatId))")
+            }
+        }
+
         fun create(
             context: Context,
             databaseName: String = DEFAULT_DATABASE_NAME,
@@ -94,7 +126,7 @@ abstract class MarkDatabase : RoomDatabase() {
                 context,
                 MarkDatabase::class.java,
                 databaseName,
-            ).allowMainThreadQueries().build()
+            ).addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
         }
 
         fun createAtPath(
@@ -105,7 +137,7 @@ abstract class MarkDatabase : RoomDatabase() {
                 context,
                 MarkDatabase::class.java,
                 databasePath.toAbsolutePath().toString(),
-            ).allowMainThreadQueries().build()
+            ).addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
         }
     }
 }
@@ -121,15 +153,21 @@ class RoomBackedChatRepository(
     }
 
     override fun save(chat: Chat) {
-        chatDao.save(
+        chatDao.saveWithNotification(
             StoredChat(
                 id = chat.id,
                 createdAtEpochSeconds = chat.createdAt.epochSecond,
                 payload = serialize(chat),
             ),
+            reminder = chat.origin == domain.ChatOrigin.REMINDER,
         )
         logger.info("repository.chat.save.completed", mapOf("chat_id" to chat.id))
     }
+
+    fun pendingNotifications(): List<Chat> = chatDao.pendingNotifications().map { deserialize<Chat>(it.payload) }
+
+    fun notificationPosted(chatId: String) = chatDao.notificationPosted(chatId)
+
 }
 
 class RoomBackedNoteRepository(

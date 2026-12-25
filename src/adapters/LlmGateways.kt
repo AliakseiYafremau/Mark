@@ -81,6 +81,7 @@ class GroqLlmGateway(
     private val endpoint: String = DEFAULT_ENDPOINT,
     private val logger: AppLogger = NoOpAppLogger,
     private val modelCatalog: LlmModelCatalog = LlmModelCatalog.groq,
+    private val clock: java.time.Clock = java.time.Clock.systemDefaultZone(),
 ) : ProviderLlmGateway {
     override fun supports(provider: String): Boolean {
         return provider.equals("groq", ignoreCase = true)
@@ -114,10 +115,16 @@ class GroqLlmGateway(
     }
 
     private fun buildRequestBody(request: LlmRequest, model: String): String {
+        val temporalContext = "Current local date and time: ${java.time.ZonedDateTime.now(clock)}. " +
+            "Time zone: ${clock.zone.id}. Resolve relative dates using this context."
         val messageJson = buildList {
-            add(jsonObject(mapOf("role" to jsonString("system"), "content" to jsonString(SYSTEM_PROMPT))))
+            add(jsonObject(mapOf("role" to jsonString("system"), "content" to jsonString("$SYSTEM_PROMPT\n$temporalContext"))))
             request.conversation.messages.forEach { message ->
                 toApiMessage(message)?.let(::add)
+            }
+            // Reminder delivery has no user message in its new conversation yet.
+            if (request.conversation.messages.none { it.role == SpeakerRole.USER }) {
+                add(jsonObject(mapOf("role" to jsonString("user"), "content" to jsonString(request.latestUserMessage))))
             }
             request.executedToolCalls.forEach { toolCall ->
                 add(toolCallRequestMessage(toolCall))
@@ -129,9 +136,11 @@ class GroqLlmGateway(
             buildMap {
                 put("model", jsonString(model))
                 put("messages", jsonArray(messageJson))
-                put("tools", jsonArray(request.availableTools.map(::toolSpecificationJson)))
-                put("tool_choice", jsonString("auto"))
-                put("parallel_tool_calls", "false")
+                if (request.availableTools.isNotEmpty()) {
+                    put("tools", jsonArray(request.availableTools.map(::toolSpecificationJson)))
+                    put("tool_choice", jsonString("auto"))
+                    put("parallel_tool_calls", "false")
+                }
                 modelCatalog.find(model)?.includeReasoning?.let { includeReasoning ->
                     put("include_reasoning", includeReasoning.toString())
                 }

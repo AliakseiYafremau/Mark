@@ -224,7 +224,7 @@ class ApplicationServicesTest {
     }
 
     @Test
-    fun reminderServiceUsesReminderTextAsChatTitle() {
+    fun reminderServiceGeneratesChatTitleFromDeliveredMessage() {
         val chatRepository = mockk<ChatRepository>()
         val noteRepository = mockk<NoteRepository>()
         val settingsRepository = mockk<SettingsRepository>()
@@ -249,7 +249,13 @@ class ApplicationServicesTest {
             theme = AppTheme.DARK,
             locale = AppLocale.ENGLISH,
         )
-        every { llmGateway.respond(any()) } returns AssistantReply("Reminder: Call the dentist")
+        every { llmGateway.respond(any()) } answers {
+            val request = firstArg<LlmRequest>()
+            if (request.conversation.title == "Title generation") {
+                assertTrue(request.latestUserMessage.contains("Reminder: Call the dentist"))
+                AssistantReply("Dentist appointment")
+            } else AssistantReply("Reminder: Call the dentist")
+        }
 
         val service = ReminderService(
             chatRepository = chatRepository,
@@ -262,7 +268,8 @@ class ApplicationServicesTest {
 
         service.deliverDueReminders()
 
-        assertEquals("Call the dentist", storedChats.values.single().title)
+        assertEquals("Dentist appointment", storedChats.values.single().title)
+        assertEquals(ReminderState.DONE, reminder.reminderState)
     }
 
     @Test

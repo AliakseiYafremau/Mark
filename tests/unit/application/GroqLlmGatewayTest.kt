@@ -163,6 +163,27 @@ class GroqLlmGatewayTest {
         assertEquals(1, calls)
     }
 
+    @Test
+    fun groqReceivesReminderTextAndLocalTime() {
+        val transport = RecordingTransport("""{"choices":[{"message":{"content":"ok"}}]}""")
+        val gateway = GroqLlmGateway(transport = transport, clock = java.time.Clock.fixed(
+            Instant.parse("2026-12-25T23:30:00Z"), java.time.ZoneId.of("Europe/Madrid"),
+        ))
+        gateway.respond(request(LlmModelCatalog.groq.defaultModel.id).copy(latestUserMessage = "Call the dentist"))
+        assertTrue(transport.requestBody.contains("Call the dentist"))
+        assertTrue(transport.requestBody.contains("2026-12-26T00:30+01:00"))
+        assertTrue(transport.requestBody.contains("Time zone: Europe/Madrid"))
+    }
+
+    @Test
+    fun groqDoesNotDuplicateLatestUserMessageAlreadyInConversation() {
+        val transport = RecordingTransport("""{"choices":[{"message":{"content":"ok"}}]}""")
+        val request = request(LlmModelCatalog.groq.defaultModel.id)
+        request.conversation.addMessage(Message.userPlainText("message", "Unique request", Instant.EPOCH))
+        GroqLlmGateway(transport = transport).respond(request.copy(latestUserMessage = "Unique request"))
+        assertEquals(1, Regex("Unique request").findAll(transport.requestBody).count())
+    }
+
     private fun request(modelId: String): LlmRequest {
         return LlmRequest(
             configuration = LlmConfiguration.create("Groq", modelId, "secret"),

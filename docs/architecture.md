@@ -74,7 +74,7 @@ flowchart TB
     Groq --> Catalog
 ```
 
-`src/app/AppBootstrap.kt` создаёт базу, адаптеры, часы (`SystemClock`), генератор идентификаторов (`UuidGenerator`) и сервисы. Один каталог моделей передаётся в `SettingsService` и `GroqLlmGateway`. Сохранённый выбор модели не изменяется автоматически при запуске или обновлении каталога. `AppContainer` передаёт три сервиса — Chat, Notes и Settings — в presentation. `MainActivity` запускает эту сборку и Compose-интерфейс. `ReminderService` вызывается отдельно во время сборки.
+`src/app/AppBootstrap.kt` создаёт базу, адаптеры, часы (`SystemClock`), генератор идентификаторов (`UuidGenerator`) и сервисы. Один каталог моделей передаётся в `SettingsService` и `GroqLlmGateway`. Сохранённый выбор модели не изменяется автоматически при запуске или обновлении каталога. `AppContainer` передаёт три сервиса — Chat, Notes и Settings — в presentation. `MainActivity` запускает эту сборку и Compose-интерфейс. `AppBootstrap` регистрирует единственную периодическую задачу WorkManager. `ReminderWorker` собирает отдельный `ReminderService` вне UI-потока и закрывает свой экземпляр базы после обработки.
 
 Список моделей, порядок выбора по умолчанию, контекстное окно, признак preview, справочные квоты и параметры запросов находятся в [LlmModelCatalog](../src/application/LlmModelCatalog.kt). UI получает список через `SettingsService.availableModels()`, а адаптер использует параметры выбранной модели без скрытой подмены её ID. Ручной ввод других ID сохранён. `SettingsService` загружает и сохраняет выбранный ID без подмены, включая модели вне каталога. Локальный `Preview` остаётся отдельным провайдером с шаблонными ответами; признак preview у модели Groq означает статус модели у провайдера.
 
@@ -133,27 +133,47 @@ Reminder — это Note с `reminderTime` и состоянием `ACTIVE` ил
 
 ```mermaid
 sequenceDiagram
-    participant Bootstrap as AppBootstrap
+    participant Worker as ReminderWorker / WorkManager
     participant Service as ReminderService
     participant Store as Репозитории / Room
     participant AI as LlmGateway
+    participant Notifications as AndroidReminderNotifications
+    participant Android as Android NotificationManager
 
-    Bootstrap->>Service: deliverDueReminders()
+    Worker->>Service: deliverDueReminders()
     Service->>Store: Загрузить AppSettings и Notes
     Store-->>Service: Настройки и Notes
     loop Для каждой активной Note с наступившим reminderTime
-        Note over Service: Создать Chat с origin REMINDER и triggerNoteId
-        Service->>AI: Сформировать сообщение без инструментов
-        AI-->>Service: Ответ
-        Note over Service: Добавить сообщение в Chat, отметить Note как DONE
-        Service->>Store: Сохранить Chat
-        Service->>Store: Сохранить Note
+        Service->>AI: Текст reminder без инструментов
+        Note over AI: Groq получает локальные дату, время и часовой пояс
+        alt Ответ получен
+            AI-->>Service: Сообщение ассистента
+            Service->>AI: Название по сообщению ассистента
+            AI-->>Service: Название или ошибка
+            Note over Service: При ошибке названия взять первые 5 слов сообщения
+            Service->>Store: Транзакция, сохранить Chat и очередь уведомления
+            Service->>Store: Сохранить Note как DONE
+        else Ошибка, пустой ответ или неожиданный инструмент
+            Note over Service: Оставить ACTIVE и исходное время, не создавать Chat
+        end
     end
-    Service-->>Bootstrap: ReminderDeliveryResult
+    Service-->>Worker: Доставленные и пропущенные reminders
+    Worker->>Notifications: Опубликовать очередь Room
+    alt Разрешение и канал включены
+        Notifications->>Android: Уведомление с PendingIntent нужного чата
+        Notifications->>Store: Удалить опубликованную запись очереди
+    else Уведомления запрещены
+        Note over Notifications: Очередь остаётся до следующей проверки
+    end
+    Note over Worker: При пропусках retry с линейным backoff от 15 минут
 ```
 
-Сейчас проверка вызывается при `AppBootstrap.createContainer()`: постоянного фонового планировщика и push-доставки нет. При неполной конфигурации напоминания пропускаются. При ответе `LlmError` или неожиданном запросе инструмента в Chat добавляется системное сообщение, а Reminder также переводится в `DONE`.
+Проверка запускается единственной периодической задачей WorkManager с интервалом 15 минут и требованием доступной сети. Регистрация при сборке контейнера использует `KEEP`, поэтому повторный запуск Activity не создаёт вторую задачу и не сбрасывает backoff. Задача продолжает работать при закрытом приложении, Android может откладывать выполнение. После force-stop нужен запуск приложения. При неполной конфигурации reminders остаются активными. Исходное время Note не переносится при ошибке LLM. Точное время доставки не гарантируется. После успешной доставки публикуется системное уведомление при наличии разрешения и включённого канала.
 
-Исходник: [ReminderService](../src/application/ReminderService.kt).
+Room v2 добавляет `reminder_notifications`. Сохранение нового reminder-чата и постановка уведомления в очередь выполняются одной транзакцией в `ChatDao`. Миграция v1→v2 сохраняет старые данные без рассылки уведомлений для существующих чатов. Уведомление использует канал `reminders`, tag по chat id и immutable PendingIntent с уникальным URI. После публикации запись очереди удаляется. При повторе после прерывания процесса тот же tag заменяет уведомление, `onlyAlertOnce` предотвращает повторный сигнал уже отображаемого уведомления.
+
+MainActivity запрашивает `POST_NOTIFICATIONS` на Android 13+ при первом запуске. Выдача разрешения сразу запускает публикацию сохранённой очереди. Нажатие передаёт chat id через `ReminderChatNavigation`, а `onCreate` / `onNewIntent` выбирают чат, закрывают Settings и возвращают экран Chat. Неизвестный chat id игнорируется.
+
+Исходники: [ReminderService](../src/application/ReminderService.kt), [уведомления](../src/adapters/AndroidReminderNotifications.kt), [переход в чат](../src/presentation/ReminderChatNavigation.kt), [Room](../src/adapters/RoomStorage.kt).
 
 Схемы поддерживаются вручную. Обновляй документацию и соответствующие диаграммы только после завершения реализации изменений, по фактическому состоянию кода. На этапе планирования и во время незавершённой реализации схемы текущей архитектуры не обновляются.

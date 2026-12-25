@@ -44,6 +44,10 @@ class ComposeMigrationTest {
 
     @Before
     fun launchApp() {
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(
+            ApplicationProvider.getApplicationContext<Context>(),
+            androidx.work.Configuration.Builder().setExecutor(java.util.concurrent.Executor { it.run() }).build(),
+        )
         database = MarkDatabase.create(ApplicationProvider.getApplicationContext<Context>())
         settings = RoomBackedSettingsRepository(database.settingsDao())
         settings.save(AppSettings.create(LlmConfiguration.create("Preview", "", ""), AppTheme.LIGHT, AppLocale.ENGLISH))

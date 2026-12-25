@@ -1,5 +1,7 @@
 package app
 
+import adapters.AndroidReminderNotifications
+import presentation.ReminderChatNavigation
 import adapters.GroqLlmGateway
 import adapters.LocalPreviewLlmGateway
 import adapters.LogcatAppLogger
@@ -66,18 +68,47 @@ class AppBootstrap(
             ),
             settingsService = settingsService,
         )
-        ReminderService(
-            chatRepository = chatRepository,
-            noteRepository = noteRepository,
-            settingsRepository = settingsRepository,
-            llmGateway = llmGateway,
-            clock = clock,
-            idGenerator = idGenerator,
-            logger = logger,
-        ).deliverDueReminders()
+        ReminderWorker.schedule(context)
         logger.info("app.bootstrap.completed")
         return container
     }
+
+    fun deliverDueReminders(): application.ReminderDeliveryResult {
+        val database = MarkDatabase.create(context)
+        try {
+            val chats = RoomBackedChatRepository(database.chatDao(), logger)
+            val result = ReminderService(
+                chatRepository = chats,
+                noteRepository = RoomBackedNoteRepository(database.noteDao(), logger),
+                settingsRepository = RoomBackedSettingsRepository(database.settingsDao(), logger),
+                llmGateway = ProviderRoutingLlmGateway(listOf(
+                    GroqLlmGateway(logger = logger), LocalPreviewLlmGateway(logger),
+                ), logger),
+                clock = SystemClock(),
+                idGenerator = UuidGenerator(),
+                logger = logger,
+            ).deliverDueReminders()
+            publishNotifications(chats)
+            return result
+        } finally {
+            database.close()
+        }
+    }
+
+    fun publishPendingReminderNotifications() {
+        val database = MarkDatabase.create(context)
+        try {
+            publishNotifications(RoomBackedChatRepository(database.chatDao(), logger))
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun publishNotifications(chats: RoomBackedChatRepository) {
+        AndroidReminderNotifications(context, chats, { ReminderChatNavigation.pendingIntent(context, it) }, logger)
+            .publishPending()
+    }
+
 }
 
 fun defaultAppLogger(minLevel: LogLevel): AppLogger {

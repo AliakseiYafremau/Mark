@@ -1,5 +1,13 @@
 package presentation
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,6 +22,18 @@ import application.LogLevel
 class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer
 
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                AppBootstrap(applicationContext).publishPendingReminderNotifications()
+            } catch (error: Exception) {
+                defaultAppLogger(resolveLogLevel()).warn(
+                    "reminder.notification.publish_failed", mapOf("error_type" to error.javaClass.simpleName),
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         container = AppBootstrap(
@@ -21,6 +41,8 @@ class MainActivity : ComponentActivity() {
             logger = defaultAppLogger(resolveLogLevel()),
         ).createContainer()
 
+        openReminderChat(intent)
+        requestNotificationPermission()
         setContent {
             MarkApp(
                 shellViewModelFactory = ShellViewModelFactory(),
@@ -28,6 +50,32 @@ class MainActivity : ComponentActivity() {
                 notesViewModelFactory = NotesViewModelFactory(container),
                 settingsViewModelFactory = SettingsViewModelFactory(container),
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openReminderChat(intent)
+    }
+
+    private fun openReminderChat(intent: Intent?) {
+        val chatId = intent?.getStringExtra(ReminderChatNavigation.EXTRA_CHAT_ID)?.takeIf { it.isNotBlank() } ?: return
+        if (container.assistantChatService.listChats().none { it.id == chatId }) return
+        ViewModelProvider(this, ChatViewModelFactory(container))[ChatViewModel::class.java].selectChat(chatId)
+        ViewModelProvider(this, ShellViewModelFactory())[ShellViewModel::class.java].apply {
+            closeSettings()
+            returnToChat()
+        }
+        intent.removeExtra(ReminderChatNavigation.EXTRA_CHAT_ID)
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val preferences = getSharedPreferences("notification_permission", MODE_PRIVATE)
+        if (!preferences.getBoolean("requested", false)) {
+            preferences.edit().putBoolean("requested", true).apply()
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
