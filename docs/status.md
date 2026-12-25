@@ -19,7 +19,7 @@ Mark — Android-приложение на Kotlin с интерфейсом Jetp
 - Настройки LLM, темы и языка.
 - Room-хранилище для чатов, заметок и настроек; модульные и интеграционные тесты основных сценариев.
 
-В [наборе миграции Compose](../.scratch/personal-assistant-memory-compose/issues/) задачи 01–04 отмечены `done`: оболочка приложения и экраны Chat, Notes и Settings. Завершение всей миграции ещё не отмечено: задача 05 открыта.
+В [наборе миграции Compose](../.scratch/personal-assistant-memory-compose/issues/) все задачи 01–05 отмечены `done`. [Compose 05](../.scratch/personal-assistant-memory-compose/issues/05-remove-view-ui-and-verify-compose-migration.md) завершает проверку единственного Compose-пути через launcher Activity, удаление неиспользуемых helpers старого UI и интеграционные сценарии Chat, Notes и Settings с Room. Редактор заметок получил прокрутку для доступа к сохранению и удалению на небольших экранах. Отдельная задача 13 по дизайну остаётся открытой.
 
 ### Выбор моделей AI
 
@@ -50,7 +50,6 @@ Mark — Android-приложение на Kotlin с интерфейсом Jetp
 | [Основная 14: политика семантической памяти](../.scratch/personal-assistant-memory/issues/14-semantic-memory-policy-and-note-recall-redesign.md) | Общие требования к сохранению фактов, безопасным изменениям и поиску памяти; пересекается с задачами 15–16 | `ready-for-agent` |
 | [Основная 15: сохранение фактов и безопасные обновления](../.scratch/personal-assistant-memory/issues/15-semantic-memory-creation-and-safe-updates.md) | Канонические факты, нормализация тегов, обновление противоречий без дубликатов, подтверждение изменения важных фактов | `ready-for-agent` |
 | [Основная 16: поиск памяти и проверки качества](../.scratch/personal-assistant-memory/issues/16-recall-oriented-retrieval-and-end-to-end-hardening.md) | Отдельный контракт поиска для ответов, нахождение фактов по разным формулировкам и сквозные тесты; зависит от 15 | `ready-for-agent` |
-| [Compose 05: завершение миграции](../.scratch/personal-assistant-memory-compose/issues/05-remove-view-ui-and-verify-compose-migration.md) | Удаление прежнего View UI и итоговая проверка миграции | `ready-for-agent` |
 
 Открытая задача не означает полного отсутствия соответствующего поведения: таблица показывает ещё не закрытые критерии приёмки. Фоновая доставка напоминаний указана выше как ограничение; отдельной открытой задачи на неё в проверенных наборах нет.
 
@@ -64,7 +63,9 @@ Mark — Android-приложение на Kotlin с интерфейсом Jetp
 
 ## Проверки и обновление документа
 
-2026-12-25: после удаления автоматической миграции прошёл полный набор тестов — 44 debug и 44 release, без ошибок и пропусков. Проверены сохранение ID вне каталога при загрузке, переключении провайдера и сохранении, единый каталог, UI настроек и запросы адаптера. Команда: `JAVA_HOME=/home/aliaksei/.jdks/jbr-21.0.11 GRADLE_USER_HOME=/home/aliaksei/.gradle ./gradlew --offline --no-daemon testDebugUnitTest testReleaseUnitTest`. Реальные запросы к Groq не выполнялись: HTTP-проверки используют тестовый транспорт.
+2026-12-25: после завершения [Compose 05](../.scratch/personal-assistant-memory-compose/issues/05-remove-view-ui-and-verify-compose-migration.md) прошли 45 debug- и 45 release-тестов, без ошибок и пропусков. Собраны debug APK и unsigned release APK; `lintVitalRelease` выполнен без отключения проверок. Команда: `JAVA_HOME=/home/aliaksei/.jdks/jbr-21.0.11 GRADLE_USER_HOME=/home/aliaksei/.gradle ./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest assembleDebug assembleRelease`.
+
+Новые проверки `ComposeMigrationTest` запускают настоящую `MainActivity` с Room и локальным Preview: навигация, настройки, отправка и переключение чатов, создание/изменение/удаление заметок, отмена удаления и пересоздание Activity. Удалены два теста неиспользуемого formatter старого UI; добавлены три сценария Activity. Проверки выполнены через Robolectric; ручного прогона на устройстве/эмуляторе и сравнения пикселей не было. Реальные запросы к Groq не выполнялись. Первоначальной offline-сборке release не хватало зависимости Android Lint; финальная команда загрузила её из репозитория.
 
 
 После завершения реализации изменений обновляй этот файл по фактическому результату: дату сверки, реализованное поведение, ограничения, открытые работы и результаты выполненных проверок со ссылками на задачи. Не выдавай планы и частичную реализацию за готовые возможности. Документацию текущего состояния и архитектурные диаграммы обновляй только после завершения реализации.

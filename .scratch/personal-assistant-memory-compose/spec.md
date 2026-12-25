@@ -1,10 +1,14 @@
 # Personal Assistant Memory Compose Migration
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
-The current Android presentation layer is implemented as a single view-built Activity that manually assembles the app shell, Chat, Notes list, and Settings screens. That structure makes the new mobile-first UI direction expensive to implement, keeps screen state tightly coupled to one class, and makes design iteration harder than it should be. The user wants to move directly to the new Compose-based UI rather than first recreating the old View UI, while still preserving the existing application and domain behavior behind the presentation layer.
+Before this migration, the Android presentation layer was implemented as a single view-built Activity that manually assembled the app shell, Chat, Notes list, and Settings screens. That structure made the new mobile-first UI direction expensive to implement and kept screen state tightly coupled to one class. The migration replaces that path with Compose while preserving the existing application and domain behavior behind the presentation layer.
+
+## Completion
+
+All five migration issues are `done`. [Compose 05](issues/05-remove-view-ui-and-verify-compose-migration.md) records the source audit, removal of obsolete presentation helpers, the small-screen editor fix, Activity/Room integration coverage and final debug/release tests and APK builds. This completes the presentation migration; the separate main-project design task 13 remains open. Verification uses Robolectric and does not claim a manual device/emulator or pixel-level visual review.
 
 ## Solution
 
@@ -70,7 +74,7 @@ Rebuild the Android presentation layer on Jetpack Compose with Material 3 as the
 - Reminder metadata and reminder editing controls are not displayed in the manual Notes screen.
 - Theme and locale controls save and apply immediately from the Settings surface.
 - Provider selection, provider-specific model selection, and provider API key changes save immediately from the Settings surface.
-- The Settings surface exposes only supported providers, and model choices are constrained to the selected provider.
+- The Settings surface exposes supported providers and provider-specific model suggestions. As implemented in the later model-catalog task 17, the model ID also remains manually editable.
 - Provider-specific fields that are not required for the selected provider are hidden rather than shown as disabled placeholders.
 - The Settings modal can be opened from both Chat and Notes without changing the selected main surface.
 - While the Settings modal is open, all shell content behind it, including the top bar, is blurred and non-interactive.

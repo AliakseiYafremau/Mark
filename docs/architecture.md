@@ -2,6 +2,8 @@
 
 Mark — Android-приложение с чатом, общей для всех чатов коллекцией Notes и одноразовыми Reminders. Схемы описывают текущую реализацию в `src/`.
 
+Миграция Compose завершена: единственная launcher Activity — `MainActivity`, тонкий `ComponentActivity`-host с `setContent { MarkApp(...) }`. Shell, Chat, Notes и модальные Settings используют Compose Material 3. Старого View-пути и XML-layouts в исходниках нет; неиспользуемый formatter напоминаний прежнего экрана Notes удалён. Редактор Notes прокручивается, чтобы действия сохранения и удаления оставались доступны на небольших экранах. Результаты проверки миграции записаны в [Compose 05](../.scratch/personal-assistant-memory-compose/issues/05-remove-view-ui-and-verify-compose-migration.md).
+
 В IntelliJ IDEA открой этот файл в Markdown Preview. Для отображения схем нужен Mermaid plugin: Settings → Plugins → Marketplace → Mermaid.
 
 ## Компоненты и зависимости
