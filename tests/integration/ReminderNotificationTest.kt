@@ -1,6 +1,6 @@
 package tests.integration
 
-import adapters.AndroidReminderNotifications
+import adapters.AndroidAppNotifications
 import adapters.MarkDatabase
 import adapters.RoomBackedChatRepository
 import android.Manifest
@@ -50,9 +50,13 @@ class ReminderNotificationTest {
         val chat = Chat.createReminderStartedChat(id, "Dentist $id", "note-$id", now)
         chat.addMessage(Message.assistantPlainText("message-$id", "Time to call the dentist $id", now))
         chats.save(chat)
+        database.chatDao().enqueueNotification(adapters.PendingReminderNotification(chat.id))
     }
 
-    private fun publish() = AndroidReminderNotifications(context, chats, { ReminderChatNavigation.pendingIntent(context, it) }).publishPending()
+    private fun publish() = application.ReminderNotificationPublisher(
+        adapters.RoomNotificationQueue(database.chatDao()),
+        AndroidAppNotifications(context, { ReminderChatNavigation.pendingIntent(context, it) }),
+    ).publishPending()
 
     @Test
     fun postsDistinctNotificationsWithAssistantTextAndImmutableChatIntentsOnlyOnce() {
@@ -65,7 +69,7 @@ class ReminderNotificationTest {
             val notification = posted.notification
             assertEquals("Dentist $id", notification.extras.getString(Notification.EXTRA_TITLE))
             assertEquals("Time to call the dentist $id", notification.extras.getString(Notification.EXTRA_BIG_TEXT))
-            assertEquals(AndroidReminderNotifications.CHANNEL_ID, notification.channelId)
+            assertEquals(AndroidAppNotifications.CHANNEL_ID, notification.channelId)
             assertTrue(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
             val intent = shadowOf(notification.contentIntent).savedIntent
             assertEquals(id, intent.getStringExtra(ReminderChatNavigation.EXTRA_CHAT_ID))
@@ -73,7 +77,7 @@ class ReminderNotificationTest {
             assertTrue(shadowOf(notification.contentIntent).isImmutable)
         }
         assertNotEquals(notifications["one"]!!.notification.contentIntent, notifications["two"]!!.notification.contentIntent)
-        assertTrue(chats.pendingNotifications().isEmpty())
+        assertTrue(adapters.RoomNotificationQueue(database.chatDao()).pending().isEmpty())
         manager.cancelAll()
         chats.save(chats.list().first())
         publish()
@@ -89,11 +93,11 @@ class ReminderNotificationTest {
         database.close()
         database = MarkDatabase.create(context, "notification-test.db")
         chats = RoomBackedChatRepository(database.chatDao())
-        assertEquals("one", chats.pendingNotifications().single().id)
+        assertEquals("one", adapters.RoomNotificationQueue(database.chatDao()).pending().single().id)
         shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         publish()
         assertEquals(1, manager.activeNotifications.size)
-        assertTrue(chats.pendingNotifications().isEmpty())
+        assertTrue(adapters.RoomNotificationQueue(database.chatDao()).pending().isEmpty())
     }
 
     @Test
@@ -102,19 +106,19 @@ class ReminderNotificationTest {
         saveReminder("one")
         publish()
         assertEquals(1, manager.activeNotifications.size)
-        assertTrue(chats.pendingNotifications().isEmpty())
+        assertTrue(adapters.RoomNotificationQueue(database.chatDao()).pending().isEmpty())
     }
 
     @Test
     fun blockedChannelKeepsNotificationPendingAndUserChatsDoNotEnterQueue() {
-        publish()
-        val channel = manager.getNotificationChannel(AndroidReminderNotifications.CHANNEL_ID)
+        manager.createNotificationChannel(android.app.NotificationChannel(AndroidAppNotifications.CHANNEL_ID, "Reminders", NotificationManager.IMPORTANCE_HIGH))
+        val channel = manager.getNotificationChannel(AndroidAppNotifications.CHANNEL_ID)
         channel.importance = NotificationManager.IMPORTANCE_NONE
         manager.createNotificationChannel(channel)
         saveReminder("one")
         chats.save(Chat.createUserStartedChat("user", "User chat", Instant.now()))
         publish()
         assertTrue(manager.activeNotifications.isEmpty())
-        assertEquals(listOf("one"), chats.pendingNotifications().map { it.id })
+        assertEquals(listOf("one"), adapters.RoomNotificationQueue(database.chatDao()).pending().map { it.id })
     }
 }

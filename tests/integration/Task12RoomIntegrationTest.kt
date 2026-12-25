@@ -90,6 +90,7 @@ class Task12RoomIntegrationTest {
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = llmGateway,
+            titleGenerator = application.LlmChatTitleGenerator(llmGateway),
             toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
             clock = clock,
             idGenerator = idGenerator,
@@ -130,16 +131,18 @@ class Task12RoomIntegrationTest {
             ),
         )
         val clock = FixedClock(Instant.parse("2026-08-06T09:17:00Z"))
-        val service = AssistantChatService(
-            chatRepository = chatRepository,
-            settingsRepository = settingsRepository,
-            llmGateway = QueueGateway(
+        val titleAndReplyGateway = QueueGateway(
                 AssistantReply("Call mom"),
                 ToolCallRequest(
                     toolName = "delete_note",
                     arguments = mapOf("query" to "call mom"),
                 ),
-            ),
+            )
+        val service = AssistantChatService(
+            chatRepository = chatRepository,
+            settingsRepository = settingsRepository,
+            llmGateway = titleAndReplyGateway,
+            titleGenerator = application.LlmChatTitleGenerator(titleAndReplyGateway),
             toolBus = AssistantToolBus(noteRepository, clock, SequenceIdGenerator()),
             clock = clock,
             idGenerator = SequenceIdGenerator(),
@@ -186,6 +189,18 @@ class Task12RoomIntegrationTest {
                     }
                 }
             },
+            titleGenerator = application.LlmChatTitleGenerator(object : LlmGateway {
+                override fun respond(request: LlmRequest): LlmOutcome {
+                    return if (request.toolResults.isEmpty()) {
+                        ToolCallRequest(
+                            toolName = "search_notes",
+                            arguments = mapOf("query" to "recipes"),
+                        )
+                    } else {
+                        AssistantReply("Since you have a nut allergy, try a berry sorbet.")
+                    }
+                }
+            }),
             toolBus = AssistantToolBus(noteRepository, clock, SequenceIdGenerator()),
             clock = clock,
             idGenerator = SequenceIdGenerator(),
@@ -212,7 +227,7 @@ class Task12RoomIntegrationTest {
             ),
         )
         val service = ReminderService(
-            chatRepository = chatRepository,
+            deliveryRepository = adapters.RoomReminderDeliveryRepository(database),
             noteRepository = noteRepository,
             settingsRepository = settingsRepository,
             llmGateway = object : LlmGateway {
@@ -221,6 +236,12 @@ class Task12RoomIntegrationTest {
                     else AssistantReply("Reminder: Call the dentist")
                 }
             },
+            titleGenerator = application.LlmChatTitleGenerator(object : LlmGateway {
+                override fun respond(request: LlmRequest): LlmOutcome {
+                    return if (request.conversation.title == "Title generation") AssistantReply("Dentist reminder")
+                    else AssistantReply("Reminder: Call the dentist")
+                }
+            }),
             clock = FixedClock(Instant.parse("2026-08-12T09:19:20Z")),
             idGenerator = SequenceIdGenerator(),
         )
@@ -253,6 +274,7 @@ class Task12RoomIntegrationTest {
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = llmGateway,
+            titleGenerator = application.LlmChatTitleGenerator(llmGateway),
             toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
             clock = clock,
             idGenerator = idGenerator,

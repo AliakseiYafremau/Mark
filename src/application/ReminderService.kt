@@ -6,12 +6,13 @@ import domain.Note
 import domain.ReminderState
 
 class ReminderService(
-    private val chatRepository: ChatRepository,
+    private val deliveryRepository: ReminderDeliveryRepository,
     private val noteRepository: NoteRepository,
     private val settingsRepository: SettingsRepository,
     private val llmGateway: LlmGateway,
     private val clock: Clock,
     private val idGenerator: IdGenerator,
+    private val titleGenerator: ChatTitleGenerator,
     private val logger: AppLogger = NoOpAppLogger,
 ) {
     fun deliverDueReminders(): ReminderDeliveryResult {
@@ -39,25 +40,15 @@ class ReminderService(
                 return@forEach
             }
             chat.addMessage(assistantMessage)
-            chat.rename(generateTitle(settings.llmConfiguration, assistantMessage.text, now), now)
-            chatRepository.save(chat)
-            reminder.markReminderDone(now)
-            noteRepository.save(reminder)
+            chat.rename(titleGenerator.generateTitle(assistantMessage.text, settings.llmConfiguration, now), now)
+            if (!deliveryRepository.completeDelivery(reminder.id, reminder.reminderTime!!, chat, clock.now())) {
+                logger.info("reminder.delivery.already_completed_or_changed", mapOf("note_id" to reminder.id))
+                return@forEach
+            }
             deliveredChatIds += chat.id
             logger.info("reminder.delivery.completed", mapOf("chat_id" to chat.id, "note_id" to reminder.id))
         }
         return ReminderDeliveryResult(deliveredChatIds, skippedReminderIds)
-    }
-
-    private fun generateTitle(configuration: domain.LlmConfiguration, text: String, now: java.time.Instant): String {
-        val prompt = "Write a short chat title for this reminder message sent by the assistant. " +
-            "Use 2 to 5 words. No quotes. Message: $text"
-        val conversation = Chat.createUserStartedChat(idGenerator.newId(), "Title generation", now).apply {
-            addMessage(Message.userPlainText(idGenerator.newId(), prompt, now))
-        }
-        val outcome = respond(LlmRequest(configuration, conversation, prompt, emptyList(), emptyList(), emptyList()))
-        return (outcome as? AssistantReply)?.text?.trim()?.takeIf { it.isNotBlank() }
-            ?: text.trim().split(Regex("\\s+")).take(5).joinToString(" ")
     }
 
     private fun createReminderChat(reminder: Note, now: java.time.Instant): Chat {

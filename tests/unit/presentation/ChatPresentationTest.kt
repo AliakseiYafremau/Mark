@@ -193,6 +193,7 @@ class ChatPresentationTest {
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = StaticReplyGateway(),
+            titleGenerator = application.LlmChatTitleGenerator(StaticReplyGateway()),
             toolBus = AssistantToolBus(
                 noteRepository = InMemoryNoteRepository(),
                 clock = clock,

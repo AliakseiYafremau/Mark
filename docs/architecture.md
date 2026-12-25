@@ -31,6 +31,11 @@ flowchart TB
         Tools["AssistantToolBus<br/>Поиск и изменение Notes"]
         Repos["ChatRepository<br/>NoteRepository<br/>SettingsRepository"]
         LLM["LlmGateway"]
+        Titles["ChatTitleGenerator<br/>LlmChatTitleGenerator"]
+        Delivery["ReminderDeliveryRepository"]
+        Publisher["ReminderNotificationPublisher"]
+        Queue["NotificationQueue"]
+        Notifications["AppNotifications"]
     end
 
     subgraph adapters["src/adapters — реализации внешних границ"]
@@ -38,6 +43,8 @@ flowchart TB
         Routing["ProviderRoutingLlmGateway"]
         Groq["GroqLlmGateway"]
         Preview["LocalPreviewLlmGateway<br/>Шаблонные ответы"]
+        DeliveryRoom["RoomReminderDeliveryRepository<br/>RoomNotificationQueue"]
+        AndroidNotifications["AndroidAppNotifications"]
     end
 
     subgraph domain["src/domain — модель"]
@@ -50,6 +57,16 @@ flowchart TB
     CVM --> Chat
     NVM --> Notes
     SVM --> Settings
+    Chat --> Titles
+    Reminders --> Titles
+    Titles --> LLM
+    Reminders --> Delivery
+    Publisher --> Queue
+    Publisher --> Notifications
+    DeliveryRoom -.->|реализует| Delivery
+    DeliveryRoom -.->|реализует| Queue
+    DeliveryRoom --> DB
+    AndroidNotifications -.->|реализует| Notifications
     Chat --> Tools
     Chat --> Repos
     Chat --> LLM
@@ -74,7 +91,7 @@ flowchart TB
     Groq --> Catalog
 ```
 
-`src/app/AppBootstrap.kt` создаёт базу, адаптеры, часы (`SystemClock`), генератор идентификаторов (`UuidGenerator`) и сервисы. Один каталог моделей передаётся в `SettingsService` и `GroqLlmGateway`. Сохранённый выбор модели не изменяется автоматически при запуске или обновлении каталога. `AppContainer` передаёт три сервиса — Chat, Notes и Settings — в presentation. `MainActivity` запускает эту сборку и Compose-интерфейс. `AppBootstrap` регистрирует единственную периодическую задачу WorkManager. `ReminderWorker` собирает отдельный `ReminderService` вне UI-потока и закрывает свой экземпляр базы после обработки.
+`AppBootstrap.openScope()` — единственное место сборки Room, репозиториев, LLM-шлюза, генератора названий и модулей приложения. `AppContainer` передаёт Chat, Notes и Settings в presentation. MainActivity удерживает контейнер во ViewModel при пересоздании Activity и закрывает его при окончательном освобождении. Каждый Worker открывает свой `AppScope` через ту же фабрику и закрывает его через `use`, независимо от UI. Регистрация фоновых задач находится в MainActivity, выполнение сценариев — в application-модулях.
 
 Список моделей, порядок выбора по умолчанию, контекстное окно, признак preview, справочные квоты и параметры запросов находятся в [LlmModelCatalog](../src/application/LlmModelCatalog.kt). UI получает список через `SettingsService.availableModels()`, а адаптер использует параметры выбранной модели без скрытой подмены её ID. Ручной ввод других ID сохранён. `SettingsService` загружает и сохраняет выбранный ID без подмены, включая модели вне каталога. Локальный `Preview` остаётся отдельным провайдером с шаблонными ответами; признак preview у модели Groq означает статус модели у провайдера.
 
@@ -127,53 +144,51 @@ sequenceDiagram
 
 Исходники: [ChatViewModel](../src/presentation/ChatPresentation.kt), [оркестрация Chat](../src/application/AssistantChatService.kt), [инструменты](../src/application/AssistantToolBus.kt).
 
-## Доставка напоминания
+## Доставка напоминания и уведомление
 
-Reminder — это Note с `reminderTime` и состоянием `ACTIVE` или `DONE`. Диаграмма показывает успешную доставку при полной конфигурации AI.
+Reminder — Note с `reminderTime` и состоянием `ACTIVE` или `DONE`. Две независимые задачи WorkManager проверяются примерно каждые 15 минут. `ReminderWorker` требует сеть и генерирует сообщения. `NotificationWorker` публикует сохранённую очередь без сетевого ограничения и без вызовов LLM. После генерации, включая ошибку, запрашивается одноразовая публикация очереди. Подтверждение разрешения в MainActivity также запускает её. Новая одноразовая задача заменяет ожидающую попытку, чтобы не ждать старого backoff, очередь остаётся в Room.
 
 ```mermaid
 sequenceDiagram
-    participant Worker as ReminderWorker / WorkManager
+    participant Generator as ReminderWorker
     participant Service as ReminderService
-    participant Store as Репозитории / Room
+    participant Titles as ChatTitleGenerator
     participant AI as LlmGateway
-    participant Notifications as AndroidReminderNotifications
-    participant Android as Android NotificationManager
+    participant Store as Room
+    participant Worker as NotificationWorker без сети
+    participant Publisher as ReminderNotificationPublisher
+    participant Platform as AppNotifications
 
-    Worker->>Service: deliverDueReminders()
-    Service->>Store: Загрузить AppSettings и Notes
-    Store-->>Service: Настройки и Notes
-    loop Для каждой активной Note с наступившим reminderTime
-        Service->>AI: Текст reminder без инструментов
-        Note over AI: Groq получает локальные дату, время и часовой пояс
-        alt Ответ получен
-            AI-->>Service: Сообщение ассистента
-            Service->>AI: Название по сообщению ассистента
-            AI-->>Service: Название или ошибка
-            Note over Service: При ошибке названия взять первые 5 слов сообщения
-            Service->>Store: Транзакция, сохранить Chat и очередь уведомления
-            Service->>Store: Сохранить Note как DONE
-        else Ошибка, пустой ответ или неожиданный инструмент
-            Note over Service: Оставить ACTIVE и исходное время, не создавать Chat
-        end
+    Generator->>Service: deliverDueReminders()
+    Service->>AI: Текст наступившего reminder
+    AI-->>Service: Сообщение ассистента
+    Service->>Titles: generateTitle(сообщение)
+    Titles-->>Service: Название или локальный fallback
+    Service->>Store: completeDelivery(noteId, reminderTime, chat)
+    Note over Store: Одна транзакция, Chat, DONE, очередь и уникальный ключ
+    Store-->>Service: Сохранено или срабатывание уже завершено / изменено
+    Generator->>Worker: Запросить публикацию очереди
+    Worker->>Publisher: publishPending()
+    Publisher->>Store: Прочитать готовые уведомления
+    Publisher->>Platform: show(notification)
+    alt Android принял уведомление
+        Platform-->>Publisher: SHOWN
+        Publisher->>Store: acknowledge(notificationId)
+    else Разрешение / канал выключены или ошибка
+        Note over Publisher: Оставить запись в очереди для повтора
     end
-    Service-->>Worker: Доставленные и пропущенные reminders
-    Worker->>Notifications: Опубликовать очередь Room
-    alt Разрешение и канал включены
-        Notifications->>Android: Уведомление с PendingIntent нужного чата
-        Notifications->>Store: Удалить опубликованную запись очереди
-    else Уведомления запрещены
-        Note over Notifications: Очередь остаётся до следующей проверки
-    end
-    Note over Worker: При пропусках retry с линейным backoff от 15 минут
 ```
 
-Проверка запускается единственной периодической задачей WorkManager с интервалом 15 минут и требованием доступной сети. Регистрация при сборке контейнера использует `KEEP`, поэтому повторный запуск Activity не создаёт вторую задачу и не сбрасывает backoff. Задача продолжает работать при закрытом приложении, Android может откладывать выполнение. После force-stop нужен запуск приложения. При неполной конфигурации reminders остаются активными. Исходное время Note не переносится при ошибке LLM. Точное время доставки не гарантируется. После успешной доставки публикуется системное уведомление при наличии разрешения и включённого канала.
+`RoomReminderDeliveryRepository` внутри транзакции повторно проверяет существование Note, ACTIVE и неизменность времени срабатывания. Таблица `reminder_deliveries` имеет составной ключ `noteId + reminderTime`, защищая одно срабатывание от повторного сохранения. Запись Chat, изменение Note, очередь уведомления и ключ доставки откатываются вместе при любой ошибке. LLM и генерация названия выполняются до транзакции. Одновременные завершения через разные подключения сохраняют один Chat. Удалённое, закрытое, перенесённое или ещё не наступившее напоминание не завершается устаревшим результатом генерации.
 
-Room v2 добавляет `reminder_notifications`. Сохранение нового reminder-чата и постановка уведомления в очередь выполняются одной транзакцией в `ChatDao`. Миграция v1→v2 сохраняет старые данные без рассылки уведомлений для существующих чатов. Уведомление использует канал `reminders`, tag по chat id и immutable PendingIntent с уникальным URI. После публикации запись очереди удаляется. При повторе после прерывания процесса тот же tag заменяет уведомление, `onlyAlertOnce` предотвращает повторный сигнал уже отображаемого уведомления.
+`ChatTitleGenerator.generateTitle()` используется и первым сообщением пользовательского чата, и готовым ответом reminder. `LlmChatTitleGenerator` централизует запрос без инструментов, нормализацию и fallback из первых пяти слов. Preview и неполная конфигурация обходятся без сетевого запроса названия. Groq получает текущие дату, время и часовой пояс в каждом запросе.
 
-MainActivity запрашивает `POST_NOTIFICATIONS` на Android 13+ при первом запуске. Выдача разрешения сразу запускает публикацию сохранённой очереди. Нажатие передаёт chat id через `ReminderChatNavigation`, а `onCreate` / `onNewIntent` выбирают чат, закрывают Settings и возвращают экран Chat. Неизвестный chat id игнорируется.
+`ReminderNotificationPublisher` зависит только от интерфейсов `NotificationQueue` и `AppNotifications`. `RoomNotificationQueue` управляет сохранённой очередью. `AndroidAppNotifications` отвечает за канал, разрешение, создание Android Notification и вызов NotificationManager, не знает о Room и LLM. Другая реализация AppNotifications подставляется при сборке модулей. При отказе или ошибке показа запись не подтверждается. Ошибка подтверждения оставляет тот же ID для повторной публикации. Android использует ID как tag и `onlyAlertOnce`, повтор заменяет уже отображаемое уведомление без второго сигнала.
 
-Исходники: [ReminderService](../src/application/ReminderService.kt), [уведомления](../src/adapters/AndroidReminderNotifications.kt), [переход в чат](../src/presentation/ReminderChatNavigation.kt), [Room](../src/adapters/RoomStorage.kt).
+Room v3 добавляет `reminder_deliveries`. Миграции v1→v2→v3 сохраняют данные и очередь, существующие чаты не ставятся в очередь заново. DONE означает создание сообщения в чате, а не прочтение уведомления. Точное время фоновой работы зависит от Android, после force-stop нужен запуск приложения.
+
+MainActivity один раз запрашивает `POST_NOTIFICATIONS` на Android 13+. Нажатие передаёт chat id через immutable PendingIntent с уникальным URI. `onCreate` / `onNewIntent` выбирают чат, закрывают Settings и возвращают экран Chat. Неизвестный chat id игнорируется.
+
+Исходники: [ReminderService](../src/application/ReminderService.kt), [названия](../src/application/ChatTitleGenerator.kt), [публикация и интерфейсы](../src/application/ReminderNotifications.kt), [Android-адаптер](../src/adapters/AndroidAppNotifications.kt), [NotificationWorker](../src/app/NotificationWorker.kt), [Room](../src/adapters/RoomStorage.kt).
 
 Схемы поддерживаются вручную. Обновляй документацию и соответствующие диаграммы только после завершения реализации изменений, по фактическому состоянию кода. На этапе планирования и во время незавершённой реализации схемы текущей архитектуры не обновляются.

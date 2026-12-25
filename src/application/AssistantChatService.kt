@@ -8,7 +8,6 @@ import domain.PendingConfirmation
 import domain.PendingInteraction
 import domain.PendingChoiceOption
 import domain.ProposedAction
-import domain.LlmConfiguration
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -19,9 +18,9 @@ class AssistantChatService(
     private val toolBus: AssistantToolBus,
     private val clock: Clock,
     private val idGenerator: IdGenerator,
+    private val titleGenerator: ChatTitleGenerator,
     private val logger: AppLogger = NoOpAppLogger,
 ) {
-    private val titleGenerationBaseTitle = "Title generation"
     private val chatTitleFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
     fun listChats(): List<Chat> {
@@ -108,74 +107,8 @@ class AssistantChatService(
         if (!shouldGenerateTitle || !settings.llmConfiguration.isComplete()) {
             return
         }
-        when (
-            val outcome = generateTitleOutcome(settings.llmConfiguration, userMessage, now)
-        ) {
-            is AssistantReply -> {
-                val normalizedTitle = outcome.text.trim()
-                if (normalizedTitle.isNotBlank()) {
-                    chat.rename(normalizedTitle, now)
-                    logger.info(event = "chat.rename.completed", metadata = mapOf("chat_id" to chat.id))
-                }
-            }
-            is LlmError -> {
-                logger.warn(event = "chat.rename.failed", metadata = mapOf("chat_id" to chat.id))
-            }
-            is ToolCallRequest -> {
-                logger.warn(
-                    event = "chat.rename.tool_call_ignored",
-                    metadata = mapOf("chat_id" to chat.id, "tool_name" to outcome.toolName),
-                )
-            }
-        }
-    }
-
-    private fun generateTitleOutcome(
-        configuration: LlmConfiguration,
-        userMessage: String,
-        now: java.time.Instant,
-    ): LlmOutcome {
-        if (configuration.provider.equals("preview", ignoreCase = true) ||
-            configuration.provider.equals("local-preview", ignoreCase = true)
-        ) {
-            return AssistantReply(fallbackTitleFor(userMessage))
-        }
-        val titlePrompt =
-            "Write a short chat title for this first user request. " +
-                "Use 2 to 5 words. No quotes. No punctuation unless required. " +
-                "User request: $userMessage"
-        val titleConversation = Chat.createUserStartedChat(
-            id = "title-generation",
-            title = titleGenerationBaseTitle,
-            now = now,
-        ).apply {
-            addMessage(
-                Message.userPlainText(
-                    id = "title-generation-message",
-                    text = titlePrompt,
-                    createdAt = now,
-                ),
-            )
-        }
-        return llmGateway.respond(
-            LlmRequest(
-                configuration = configuration,
-                conversation = titleConversation,
-                latestUserMessage = titlePrompt,
-                availableTools = emptyList(),
-                toolResults = emptyList(),
-                executedToolCalls = emptyList(),
-            ),
-        )
-    }
-
-    private fun fallbackTitleFor(userMessage: String): String {
-        val words = userMessage
-            .trim()
-            .split(Regex("\\s+"))
-            .map { it.trim(',', '.', '!', '?', ':', ';', '"', '\'', '(', ')', '[', ']') }
-            .filter { it.isNotBlank() }
-        return words.take(5).joinToString(" ").ifBlank { "New chat" }
+        chat.rename(titleGenerator.generateTitle(userMessage, settings.llmConfiguration, now), now)
+        logger.info(event = "chat.rename.completed", metadata = mapOf("chat_id" to chat.id))
     }
 
     private fun resolveTurn(settings: AppSettings, conversation: Chat, userMessage: String): Message {

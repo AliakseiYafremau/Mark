@@ -9,74 +9,76 @@ import java.time.Instant
 
 class ReminderDeliveryTest {
     private val now = Instant.parse("2026-12-25T10:00:00Z")
-
-    @Test
-    fun failedDeliveryRemainsActiveAndCanBeDeliveredOnLaterAttempt() {
-        listOf<LlmOutcome?>(LlmError("offline"), ToolCallRequest("search_notes", emptyMap()), AssistantReply(" "), null).forEach { failure ->
-            val notes = mockk<NoteRepository>()
-            val chats = mockk<ChatRepository>()
-            val settings = mockk<SettingsRepository>()
-            val gateway = mockk<LlmGateway>()
-            val reminder = Note.createAssistantNote("note", "Call the dentist", emptyList(), now, now)
+    private class Fixture {
+        val notes = mockk<NoteRepository>()
+        val delivery = mockk<ReminderDeliveryRepository>()
+        val settings = mockk<SettingsRepository>()
+        val gateway = mockk<LlmGateway>()
+        val titles = mockk<ChatTitleGenerator>()
+        val reminder = Note.createAssistantNote("note", "Call the dentist", emptyList(), Instant.EPOCH, Instant.EPOCH)
+        var time = Instant.parse("2026-12-25T10:00:00Z")
+        var id = 0
+        val service = ReminderService(delivery, notes, settings, gateway,
+            object : Clock { override fun now() = time },
+            object : IdGenerator { override fun newId() = "id-${++id}" }, titles)
+        init {
             every { notes.list() } returns listOf(reminder)
-            every { notes.save(any()) } just runs
-            every { chats.save(any()) } just runs
-            every { settings.load() } returns AppSettings.create(
-                LlmConfiguration.create("Preview", "", ""), AppTheme.DARK, AppLocale.ENGLISH,
-            )
-            every { gateway.respond(any()) } answers { failure ?: throw IllegalStateException("offline") }
-            var time = now
-            var id = 0
-            val service = ReminderService(chats, notes, settings, gateway,
-                object : Clock { override fun now() = time },
-                object : IdGenerator { override fun newId() = "id-${++id}" })
-
-            val failed = service.deliverDueReminders()
-            assertEquals(listOf("note"), failed.skippedReminderIds)
-            assertTrue(failed.deliveredChatIds.isEmpty())
-            assertEquals(ReminderState.ACTIVE, reminder.reminderState)
-            assertEquals(now, reminder.reminderTime)
-            verify(exactly = 0) { chats.save(any()) }
-            verify(exactly = 0) { notes.save(any()) }
-
-            time = now.plusSeconds(900)
+            every { settings.load() } returns AppSettings.create(LlmConfiguration.create("Preview", "", ""), AppTheme.DARK, AppLocale.ENGLISH)
             every { gateway.respond(any()) } returns AssistantReply("Time to call your dentist")
-            val delivered = service.deliverDueReminders()
-            assertEquals(1, delivered.deliveredChatIds.size)
-            assertEquals(ReminderState.DONE, reminder.reminderState)
-            // A completed reminder must never be delivered again.
-            assertTrue(service.deliverDueReminders().deliveredChatIds.isEmpty())
+            every { titles.generateTitle(any(), any(), any()) } returns "Dentist appointment"
+            every { delivery.completeDelivery(any(), any(), any(), any()) } answers {
+                reminder.markReminderDone(arg(3)); true
+            }
         }
     }
 
     @Test
-    fun titleFailureDoesNotLoseSuccessfulReminderAndFallsBackToAssistantMessage() {
-        val notes = mockk<NoteRepository>()
-        val chats = mockk<ChatRepository>()
-        val settings = mockk<SettingsRepository>()
-        val gateway = mockk<LlmGateway>()
-        val reminder = Note.createAssistantNote("note", "Dentist", emptyList(), now, now)
-        every { notes.list() } returns listOf(reminder)
-        every { notes.save(any()) } just runs
-        val chat = slot<Chat>()
-        every { chats.save(capture(chat)) } just runs
-        every { settings.load() } returns AppSettings.create(
-            LlmConfiguration.create("Preview", "", ""), AppTheme.DARK, AppLocale.ENGLISH,
-        )
-        listOf<LlmOutcome?>(LlmError("offline"), ToolCallRequest("unexpected", emptyMap()), AssistantReply(" "), null).forEachIndexed { index, failure ->
-            reminder.edit(reminder.text, reminder.tags, now.minusSeconds(index.toLong() + 1), now)
-            every { gateway.respond(any()) } answers {
-                val request = firstArg<LlmRequest>()
-                if (request.conversation.title == "Title generation") failure ?: throw IllegalStateException("offline")
-                else AssistantReply("It is time to call your dentist")
-            }
-            var id = 0
-            val service = ReminderService(chats, notes, settings, gateway,
-                object : Clock { override fun now() = now.plusSeconds(2) },
-                object : IdGenerator { override fun newId() = "id-${++id}" })
-            assertEquals(1, service.deliverDueReminders().deliveredChatIds.size)
-            assertEquals("It is time to call", chat.captured.title)
-            assertEquals("It is time to call your dentist", chat.captured.messages.single().text)
+    fun failedDeliveryRemainsActiveAndCanBeDeliveredOnLaterAttempt() {
+        listOf<LlmOutcome?>(LlmError("offline"), ToolCallRequest("search_notes", emptyMap()), AssistantReply(" "), null).forEach { failure ->
+            val f = Fixture()
+            every { f.gateway.respond(any()) } answers { failure ?: throw IllegalStateException("offline") }
+            assertEquals(listOf("note"), f.service.deliverDueReminders().skippedReminderIds)
+            assertEquals(ReminderState.ACTIVE, f.reminder.reminderState)
+            verify(exactly = 0) { f.delivery.completeDelivery(any(), any(), any(), any()) }
+            f.time = now.plusSeconds(900)
+            every { f.gateway.respond(any()) } returns AssistantReply("Time to call your dentist")
+            assertEquals(1, f.service.deliverDueReminders().deliveredChatIds.size)
+            assertEquals(ReminderState.DONE, f.reminder.reminderState)
+            assertTrue(f.service.deliverDueReminders().deliveredChatIds.isEmpty())
         }
+    }
+
+    @Test
+    fun titleModuleReceivesAssistantMessageAndSuccessfulDeliveryIsCommittedOnce() {
+        val f = Fixture()
+        val chat = slot<Chat>()
+        every { f.delivery.completeDelivery("note", Instant.EPOCH, capture(chat), any()) } returns true
+        assertEquals(1, f.service.deliverDueReminders().deliveredChatIds.size)
+        assertEquals("Dentist appointment", chat.captured.title)
+        verify { f.titles.generateTitle("Time to call your dentist", any(), now) }
+        verify(exactly = 0) { f.notes.save(any()) }
+    }
+
+    @Test
+    fun staleOrAlreadyCommittedDeliveryIsNotReportedAsNew() {
+        val f = Fixture()
+        every { f.delivery.completeDelivery(any(), any(), any(), any()) } returns false
+        assertTrue(f.service.deliverDueReminders().deliveredChatIds.isEmpty())
+    }
+
+    @Test
+    fun incompleteConfigurationDoesNotGenerateOrCommit() {
+        val f = Fixture()
+        every { f.settings.load() } returns AppSettings.defaults()
+        assertEquals(listOf("note"), f.service.deliverDueReminders().skippedReminderIds)
+        verify(exactly = 0) { f.gateway.respond(any()) }
+        verify(exactly = 0) { f.delivery.completeDelivery(any(), any(), any(), any()) }
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun storageFailurePropagatesForWorkerRetry() {
+        val f = Fixture()
+        every { f.delivery.completeDelivery(any(), any(), any(), any()) } throws IllegalStateException("disk full")
+        f.service.deliverDueReminders()
     }
 }

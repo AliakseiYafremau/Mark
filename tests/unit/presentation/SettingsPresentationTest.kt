@@ -301,6 +301,7 @@ private fun buildSettingsContainer(
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = SettingsStaticReplyGateway(),
+            titleGenerator = application.LlmChatTitleGenerator(SettingsStaticReplyGateway()),
             toolBus = AssistantToolBus(
                 noteRepository = noteRepository,
                 clock = clock,

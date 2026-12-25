@@ -121,6 +121,7 @@ class ApplicationServicesTest {
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = llmGateway,
+            titleGenerator = application.LlmChatTitleGenerator(llmGateway),
             toolBus = AssistantToolBus(
                 noteRepository = noteRepository,
                 clock = FixedClock(Instant.parse("2026-08-06T09:05:00Z")),
@@ -170,6 +171,7 @@ class ApplicationServicesTest {
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = llmGateway,
+            titleGenerator = application.LlmChatTitleGenerator(llmGateway),
             toolBus = AssistantToolBus(
                 noteRepository = noteRepository,
                 clock = FixedClock(Instant.parse("2026-08-06T09:05:00Z")),
@@ -186,90 +188,6 @@ class ApplicationServicesTest {
         assertEquals("Weekly groceries", firstTurn.chat.title)
         assertEquals("Weekly groceries", secondTurn.chat.title)
         verify(exactly = 3) { llmGateway.respond(any()) }
-    }
-
-    @Test
-    fun reminderServiceLeavesDueReminderActiveWithoutConfiguration() {
-        val chatRepository = mockk<ChatRepository>()
-        val noteRepository = mockk<NoteRepository>()
-        val settingsRepository = mockk<SettingsRepository>()
-        val llmGateway = mockk<LlmGateway>()
-        val reminder = Note.createAssistantNote(
-            id = "note-1",
-            text = "Pay rent",
-            tags = listOf("finance"),
-            reminderTime = Instant.parse("2026-08-12T08:30:00Z"),
-            now = Instant.parse("2026-08-11T09:00:00Z"),
-        )
-        every { noteRepository.list() } returns listOf(reminder)
-        every { settingsRepository.load() } returns AppSettings.defaults()
-
-        val service = ReminderService(
-            chatRepository = chatRepository,
-            noteRepository = noteRepository,
-            settingsRepository = settingsRepository,
-            llmGateway = llmGateway,
-            clock = FixedClock(Instant.parse("2026-08-12T09:19:30Z")),
-            idGenerator = SequenceIdGenerator(),
-        )
-
-        val result = service.deliverDueReminders()
-
-        assertTrue(result.deliveredChatIds.isEmpty())
-        assertEquals(listOf("note-1"), result.skippedReminderIds)
-        assertEquals(ReminderState.ACTIVE, reminder.reminderState)
-        verify(exactly = 0) { chatRepository.save(any()) }
-        verify(exactly = 0) { noteRepository.save(any()) }
-        verify(exactly = 0) { llmGateway.respond(any()) }
-    }
-
-    @Test
-    fun reminderServiceGeneratesChatTitleFromDeliveredMessage() {
-        val chatRepository = mockk<ChatRepository>()
-        val noteRepository = mockk<NoteRepository>()
-        val settingsRepository = mockk<SettingsRepository>()
-        val llmGateway = mockk<LlmGateway>()
-        val reminder = Note.createAssistantNote(
-            id = "note-1",
-            text = "Call the dentist",
-            tags = listOf("health"),
-            reminderTime = Instant.parse("2026-08-12T08:30:00Z"),
-            now = Instant.parse("2026-08-11T09:00:00Z"),
-        )
-        val storedChats = linkedMapOf<String, Chat>()
-        every { chatRepository.list() } answers { storedChats.values.toList() }
-        every { chatRepository.save(any()) } answers {
-            val chat = firstArg<Chat>()
-            storedChats[chat.id] = chat
-        }
-        every { noteRepository.list() } returns listOf(reminder)
-        every { noteRepository.save(any()) } just runs
-        every { settingsRepository.load() } returns AppSettings.create(
-            llmConfiguration = LlmConfiguration.create("Preview", "", ""),
-            theme = AppTheme.DARK,
-            locale = AppLocale.ENGLISH,
-        )
-        every { llmGateway.respond(any()) } answers {
-            val request = firstArg<LlmRequest>()
-            if (request.conversation.title == "Title generation") {
-                assertTrue(request.latestUserMessage.contains("Reminder: Call the dentist"))
-                AssistantReply("Dentist appointment")
-            } else AssistantReply("Reminder: Call the dentist")
-        }
-
-        val service = ReminderService(
-            chatRepository = chatRepository,
-            noteRepository = noteRepository,
-            settingsRepository = settingsRepository,
-            llmGateway = llmGateway,
-            clock = FixedClock(Instant.parse("2026-08-12T09:19:30Z")),
-            idGenerator = SequenceIdGenerator(),
-        )
-
-        service.deliverDueReminders()
-
-        assertEquals("Dentist appointment", storedChats.values.single().title)
-        assertEquals(ReminderState.DONE, reminder.reminderState)
     }
 
     @Test
@@ -306,6 +224,7 @@ class ApplicationServicesTest {
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = llmGateway,
+            titleGenerator = application.LlmChatTitleGenerator(llmGateway),
             toolBus = AssistantToolBus(
                 noteRepository = noteRepository,
                 clock = FixedClock(Instant.parse("2026-08-06T09:22:00Z")),

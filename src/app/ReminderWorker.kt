@@ -18,11 +18,15 @@ class ReminderWorker(context: Context, parameters: WorkerParameters) : Worker(co
         val debug = applicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val logger = defaultAppLogger(if (debug) LogLevel.DEBUG else LogLevel.WARN)
         return try {
-            val result = AppBootstrap(applicationContext, logger).deliverDueReminders()
-            if (result.skippedReminderIds.isEmpty()) Result.success() else Result.retry()
+            AppBootstrap(applicationContext, logger).openScope().use { scope ->
+                val result = scope.reminders.deliverDueReminders()
+                if (result.skippedReminderIds.isEmpty()) Result.success() else Result.retry()
+            }
         } catch (error: Exception) {
             logger.warn("reminder.worker.failed", mapOf("error_type" to error.javaClass.simpleName))
             Result.retry()
+        } finally {
+            NotificationWorker.enqueue(applicationContext)
         }
     }
 

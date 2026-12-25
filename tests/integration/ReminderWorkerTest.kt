@@ -65,10 +65,12 @@ class ReminderWorkerTest {
         assertEquals(ListenableWorker.Result.success(), worker().doWork())
         assertEquals(ReminderState.DONE, notes.list().single().reminderState)
         assertEquals(ChatOrigin.REMINDER, chats.list().single().origin)
+        val publisher = TestWorkerBuilder<app.NotificationWorker>(context, executor).build()
+        assertEquals(ListenableWorker.Result.success(), publisher.doWork())
         val notifications = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications
         assertEquals(1, notifications.size)
         assertEquals(chats.list().single().id, notifications.single().tag)
-        assertTrue(chats.pendingNotifications().isEmpty())
+        assertTrue(adapters.RoomNotificationQueue(database.chatDao()).pending().isEmpty())
         assertEquals(ListenableWorker.Result.success(), worker().doWork())
         assertEquals(1, chats.list().size)
     }

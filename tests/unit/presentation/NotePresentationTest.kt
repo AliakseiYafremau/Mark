@@ -263,6 +263,7 @@ private fun buildTestContext(clock: Clock): NotesTestContext {
             chatRepository = chatRepository,
             settingsRepository = settingsRepository,
             llmGateway = NotesStaticReplyGateway(),
+            titleGenerator = application.LlmChatTitleGenerator(NotesStaticReplyGateway()),
             toolBus = AssistantToolBus(
                 noteRepository = noteRepository,
                 clock = clock,

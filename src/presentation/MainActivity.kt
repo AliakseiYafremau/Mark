@@ -5,9 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -23,24 +20,19 @@ class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                AppBootstrap(applicationContext).publishPendingReminderNotifications()
-            } catch (error: Exception) {
-                defaultAppLogger(resolveLogLevel()).warn(
-                    "reminder.notification.publish_failed", mapOf("error_type" to error.javaClass.simpleName),
-                )
-            }
-        }
+        if (granted) app.NotificationWorker.enqueue(applicationContext)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        container = AppBootstrap(
-            context = applicationContext,
-            logger = defaultAppLogger(resolveLogLevel()),
-        ).createContainer()
+        container = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                ContainerViewModel(AppBootstrap(applicationContext, defaultAppLogger(resolveLogLevel())).createContainer()) as T
+        })[ContainerViewModel::class.java].container
 
+        app.ReminderWorker.schedule(applicationContext)
+        app.NotificationWorker.schedule(applicationContext)
         openReminderChat(intent)
         requestNotificationPermission()
         setContent {
@@ -82,6 +74,10 @@ class MainActivity : ComponentActivity() {
     private fun resolveLogLevel(): LogLevel {
         val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         return if (isDebuggable) LogLevel.DEBUG else LogLevel.WARN
+    }
+
+    private class ContainerViewModel(val container: AppContainer) : ViewModel() {
+        override fun onCleared() = container.close()
     }
 
     private inner class ShellViewModelFactory : ViewModelProvider.Factory {

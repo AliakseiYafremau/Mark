@@ -18,12 +18,18 @@ import java.time.Instant
 @RunWith(RobolectricTestRunner::class)
 class ReminderNotificationMigrationTest {
     @Test
-    fun upgradesVersionOneWithoutLosingChatsOrNotifyingOldReminders() {
+    fun upgradesVersionOneWithoutLosingChatsOrNotifyingOldReminders() = checkMigration(1)
+
+    @Test
+    fun upgradesVersionTwoPreservingPendingNotifications() = checkMigration(2)
+
+    private fun checkMigration(version: Int) {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val name = "notification-migration.db"
+        val name = "notification-migration-$version.db"
         context.deleteDatabase(name)
         val now = Instant.parse("2026-12-26T09:00:00Z")
         val oldChat = Chat.createReminderStartedChat("old", "Existing reminder", "note", now)
+        oldChat.addMessage(domain.Message.assistantPlainText("old-message", "Existing reminder message", now))
         val payload = ByteArrayOutputStream().apply {
             ObjectOutputStream(this).use { it.writeObject(oldChat) }
         }.toByteArray()
@@ -36,18 +42,31 @@ class ReminderNotificationMigrationTest {
                 put("created_at_epoch_seconds", now.epochSecond)
                 put("payload", payload)
             })
-            old.version = 1
+            if (version == 2) {
+                old.execSQL("CREATE TABLE reminder_notifications (chatId TEXT NOT NULL PRIMARY KEY)")
+                old.execSQL("INSERT INTO reminder_notifications(chatId) VALUES ('old')")
+            }
+            old.version = version
         }
         try {
             val database = MarkDatabase.create(context, name)
             try {
                 val chats = RoomBackedChatRepository(database.chatDao())
                 assertEquals("Existing reminder", chats.list().single().title)
-                assertTrue(chats.pendingNotifications().isEmpty())
-                chats.save(Chat.createReminderStartedChat("new", "New reminder", "new-note", now))
-                assertEquals("new", chats.pendingNotifications().single().id)
+                val queue = adapters.RoomNotificationQueue(database.chatDao())
+                if (version == 1) assertTrue(queue.pending().isEmpty())
+                else {
+                    assertEquals("old", queue.pending().single().id)
+                    queue.acknowledge("old")
+                }
+                assertFalse(database.deliveryDao().exists("note", now.toString()))
+                chats.save(Chat.createReminderStartedChat("new", "New reminder", "new-note", now).apply {
+                    addMessage(domain.Message.assistantPlainText("message", "New reminder message", now))
+                })
+                database.chatDao().enqueueNotification(adapters.PendingReminderNotification("new"))
+                assertEquals("new", adapters.RoomNotificationQueue(database.chatDao()).pending().single().id)
                 chats.save(oldChat)
-                assertEquals("new", chats.pendingNotifications().single().id)
+                assertEquals("new", adapters.RoomNotificationQueue(database.chatDao()).pending().single().id)
             } finally {
                 database.close()
             }

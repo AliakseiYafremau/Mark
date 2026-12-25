@@ -11,7 +11,6 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import application.AppLogger
@@ -38,6 +37,18 @@ data class StoredChat(
 @Entity(tableName = "reminder_notifications")
 data class PendingReminderNotification(@PrimaryKey val chatId: String)
 
+@Entity(tableName = "reminder_deliveries", primaryKeys = ["noteId", "reminderTime"])
+data class CompletedReminderDelivery(val noteId: String, val reminderTime: String, val chatId: String)
+
+@Dao
+interface ReminderDeliveryDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM reminder_deliveries WHERE noteId = :noteId AND reminderTime = :reminderTime)")
+    fun exists(noteId: String, reminderTime: String): Boolean
+
+    @Insert
+    fun save(delivery: CompletedReminderDelivery)
+}
+
 @Entity(tableName = "notes")
 data class StoredNote(
     @PrimaryKey val id: String,
@@ -59,9 +70,6 @@ interface ChatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun save(chat: StoredChat)
 
-    @Query("SELECT EXISTS(SELECT 1 FROM chats WHERE id = :chatId)")
-    fun exists(chatId: String): Boolean
-
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun enqueueNotification(notification: PendingReminderNotification)
 
@@ -71,17 +79,14 @@ interface ChatDao {
     @Query("DELETE FROM reminder_notifications WHERE chatId = :chatId")
     fun notificationPosted(chatId: String)
 
-    @Transaction
-    fun saveWithNotification(chat: StoredChat, reminder: Boolean) {
-        val isNew = !exists(chat.id)
-        save(chat)
-        if (isNew && reminder) enqueueNotification(PendingReminderNotification(chat.id))
-    }
 
 }
 
 @Dao
 interface NoteDao {
+    @Query("SELECT * FROM notes WHERE id = :noteId")
+    fun findById(noteId: String): StoredNote?
+
     @Query("SELECT * FROM notes ORDER BY created_at_epoch_seconds ASC")
     fun list(): List<StoredNote>
 
@@ -102,11 +107,12 @@ interface SettingsDao {
 }
 
 @Database(
-    entities = [StoredChat::class, StoredNote::class, StoredSettings::class, PendingReminderNotification::class],
-    version = 2,
+    entities = [StoredChat::class, StoredNote::class, StoredSettings::class, PendingReminderNotification::class, CompletedReminderDelivery::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class MarkDatabase : RoomDatabase() {
+    abstract fun deliveryDao(): ReminderDeliveryDao
     abstract fun chatDao(): ChatDao
     abstract fun noteDao(): NoteDao
     abstract fun settingsDao(): SettingsDao
@@ -118,6 +124,12 @@ abstract class MarkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS reminder_deliveries (noteId TEXT NOT NULL, reminderTime TEXT NOT NULL, chatId TEXT NOT NULL, PRIMARY KEY(noteId, reminderTime))")
+            }
+        }
+
         fun create(
             context: Context,
             databaseName: String = DEFAULT_DATABASE_NAME,
@@ -126,7 +138,7 @@ abstract class MarkDatabase : RoomDatabase() {
                 context,
                 MarkDatabase::class.java,
                 databaseName,
-            ).addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
         }
 
         fun createAtPath(
@@ -137,7 +149,7 @@ abstract class MarkDatabase : RoomDatabase() {
                 context,
                 MarkDatabase::class.java,
                 databasePath.toAbsolutePath().toString(),
-            ).addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
         }
     }
 }
@@ -153,20 +165,16 @@ class RoomBackedChatRepository(
     }
 
     override fun save(chat: Chat) {
-        chatDao.saveWithNotification(
+        chatDao.save(
             StoredChat(
                 id = chat.id,
                 createdAtEpochSeconds = chat.createdAt.epochSecond,
                 payload = serialize(chat),
             ),
-            reminder = chat.origin == domain.ChatOrigin.REMINDER,
         )
         logger.info("repository.chat.save.completed", mapOf("chat_id" to chat.id))
     }
 
-    fun pendingNotifications(): List<Chat> = chatDao.pendingNotifications().map { deserialize<Chat>(it.payload) }
-
-    fun notificationPosted(chatId: String) = chatDao.notificationPosted(chatId)
 
 }
 
@@ -215,6 +223,37 @@ class RoomBackedSettingsRepository(
         )
         logger.info("repository.settings.save.completed", mapOf("provider" to settings.llmConfiguration.provider))
     }
+}
+
+class RoomReminderDeliveryRepository(private val database: MarkDatabase) : application.ReminderDeliveryRepository {
+    override fun completeDelivery(noteId: String, reminderTime: java.time.Instant, chat: Chat, completedAt: java.time.Instant): Boolean {
+        require(chat.origin == domain.ChatOrigin.REMINDER && chat.triggerNoteId == noteId)
+        return database.runInTransaction(java.util.concurrent.Callable {
+            val stored = database.noteDao().findById(noteId) ?: return@Callable false
+            val note = deserialize<Note>(stored.payload)
+            if (note.reminderState != domain.ReminderState.ACTIVE || note.reminderTime != reminderTime || reminderTime > completedAt) return@Callable false
+            note.markReminderDone(completedAt)
+            if (database.deliveryDao().exists(noteId, reminderTime.toString())) {
+                RoomBackedNoteRepository(database.noteDao()).save(note)
+                return@Callable false
+            }
+            RoomBackedChatRepository(database.chatDao()).save(chat)
+            RoomBackedNoteRepository(database.noteDao()).save(note)
+            database.chatDao().enqueueNotification(PendingReminderNotification(chat.id))
+            database.deliveryDao().save(CompletedReminderDelivery(noteId, reminderTime.toString(), chat.id))
+            true
+        })
+    }
+}
+
+class RoomNotificationQueue(private val chatDao: ChatDao) : application.NotificationQueue {
+    override fun pending(): List<application.AppNotification> = chatDao.pendingNotifications().map { stored ->
+        val chat = deserialize<Chat>(stored.payload)
+        val message = chat.messages.first { it.role == domain.SpeakerRole.ASSISTANT }
+        application.AppNotification(chat.id, chat.title, message.text, chat.id)
+    }
+
+    override fun acknowledge(notificationId: String) = chatDao.notificationPosted(notificationId)
 }
 
 private fun serialize(value: Any): ByteArray {
