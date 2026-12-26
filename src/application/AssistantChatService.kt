@@ -139,7 +139,9 @@ class AssistantChatService(
 
         val toolResults = mutableListOf<ToolResult>()
         val executedToolCalls = mutableListOf<ExecutedToolCall>()
-        repeat(MAX_TOOL_CALLS) {
+        val completedCalls = mutableMapOf<Pair<String, Map<String, String>>, ToolResult>()
+        repeat(MAX_TOOL_CALLS + 1) {
+            val remaining = MAX_TOOL_CALLS - it
             logger.debug(
                 event = "chat.llm.turn_iteration.started",
                 metadata = mapOf(
@@ -154,9 +156,11 @@ class AssistantChatService(
                         configuration = configuration,
                         conversation = conversation,
                         latestUserMessage = userMessage,
-                        availableTools = toolBus.availableTools(),
+                        availableTools = if (remaining > 0) toolBus.availableTools() else emptyList(),
                         toolResults = toolResults.toList(),
                         executedToolCalls = executedToolCalls.toList(),
+                        currentNoteTags = toolBus.currentNoteTags(),
+                        remainingToolCalls = remaining,
                     ),
                 )
             ) {
@@ -183,6 +187,11 @@ class AssistantChatService(
                     )
                 }
                 is ToolCallRequest -> {
+                    if (remaining == 0) return Message.systemEvent(
+                        id = idGenerator.newId(),
+                        text = "Assistant reached the tool call limit. Some requested work may be incomplete.",
+                        createdAt = clock.now(),
+                    )
                     logger.info(
                         event = "chat.tool_call.received",
                         metadata = mapOf(
@@ -190,8 +199,21 @@ class AssistantChatService(
                             "tool_name" to outcome.toolName,
                         ),
                     )
-                    when (val result = toolBus.execute(outcome)) {
+                    val callKey = outcome.toolName to outcome.arguments
+                    val previousResult = completedCalls[callKey]
+                    val execution = if (previousResult != null) {
+                        ToolExecutionCompleted(previousResult.copy(
+                            summary = "Already executed in this turn; no action repeated. ${previousResult.summary}",
+                            visibleToUser = false,
+                        ))
+                    } else toolBus.execute(outcome)
+                    when (val result = execution) {
                         is ToolExecutionCompleted -> {
+                            // Read operations stay live, mutations are not repeated after success.
+                            if (outcome.toolName !in setOf("recall_notes", "search_notes", "list_note_tags")) {
+                                if (previousResult == null) completedCalls.clear()
+                                completedCalls[callKey] = result.result
+                            }
                             toolResults += result.result
                             executedToolCalls += ExecutedToolCall(
                                 toolCallId = outcome.toolCallId ?: idGenerator.newId(),
@@ -245,10 +267,17 @@ class AssistantChatService(
                                 event = "chat.tool_call.failed",
                                 metadata = mapOf("tool_name" to outcome.toolName),
                             )
-                            return Message.systemEvent(
-                                id = idGenerator.newId(),
-                                text = result.message,
-                                createdAt = clock.now(),
+                            val failure = ToolResult(
+                                toolName = outcome.toolName,
+                                summary = "Tool failed; no success confirmed: ${result.message}",
+                                visibleToUser = false,
+                            )
+                            toolResults += failure
+                            executedToolCalls += ExecutedToolCall(
+                                toolCallId = outcome.toolCallId ?: idGenerator.newId(),
+                                toolName = outcome.toolName,
+                                arguments = outcome.arguments,
+                                result = failure,
                             )
                         }
                     }
@@ -259,7 +288,7 @@ class AssistantChatService(
         logger.warn(event = "chat.tool_call.limit_reached", metadata = mapOf("limit" to MAX_TOOL_CALLS.toString()))
         return Message.systemEvent(
             id = idGenerator.newId(),
-            text = "Assistant reached the tool call limit for this turn.",
+            text = "Assistant reached the tool call limit. Some requested work may be incomplete.",
             createdAt = clock.now(),
         )
     }
@@ -283,7 +312,7 @@ class AssistantChatService(
         return when {
             isAffirmative(userMessage) -> {
                 conversation.clearPendingInteraction()
-                val result = toolBus.execute(pendingConfirmation.action)
+                val result = executePendingAction(pendingConfirmation.action) ?: return stalePendingMessage()
                 logger.info(event = "chat.confirmation.accepted")
                 Message.systemEvent(
                     id = idGenerator.newId(),
@@ -341,7 +370,7 @@ class AssistantChatService(
             )
         }
 
-        val result = toolBus.execute(selected.action)
+        val result = executePendingAction(selected.action) ?: return stalePendingMessage()
         logger.info(event = "chat.choice.selected_completed", metadata = mapOf("selected_id" to selected.id))
         return Message.systemEvent(
             id = idGenerator.newId(),
@@ -360,6 +389,23 @@ class AssistantChatService(
                 append(option.label)
             }
         }
+    }
+
+    private fun executePendingAction(action: ProposedAction): ToolResult? = try {
+        toolBus.execute(action)
+    } catch (error: StaleNoteActionException) {
+        null
+    } catch (error: NoSuchElementException) {
+        null
+    }
+
+    private fun stalePendingMessage(): Message {
+        logger.warn("chat.pending_interaction.stale")
+        return Message.systemEvent(
+            id = idGenerator.newId(),
+            text = "The note changed or was removed while waiting. No pending action was executed. Please ask again using the current note.",
+            createdAt = clock.now(),
+        )
     }
 
     private fun selectChoice(options: List<PendingChoiceOption>, userMessage: String): PendingChoiceOption? {
@@ -393,7 +439,7 @@ class AssistantChatService(
     }
 }
 
-private const val MAX_TOOL_CALLS = 3
+private const val MAX_TOOL_CALLS = 8
 
 data class ChatTurnResult(
     val chat: Chat,

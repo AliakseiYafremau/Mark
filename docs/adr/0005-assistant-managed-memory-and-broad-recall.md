@@ -1,0 +1,5 @@
+# Assistant-Managed Memory and Broad Recall
+
+Accepted, 2026-12-26; user decisions Q1–Q3 are recorded in the [memory design](../../.scratch/personal-assistant-memory/memory-recall-design.md). The Assistant manages Notes through conversation and receives the live vocabulary of all current Note Tags. It supplies semantic associations, synonyms and translations; local recall returns ranked candidates from text or selected tags and supports multiple attempts and pages, without a separate embedding service or structured fact model.
+
+Broad recall deliberately favors finding potentially relevant information, including untagged Notes, over using tags as mandatory filters. Recall relevance does not authorize a mutation: updates and deletions address a known Note by ID, ambiguous legacy queries ask the user, and irreversible deletion retains confirmation. This separates answer-time exploration from choosing which saved information may change; a future ranking change must not silently change mutation targets.

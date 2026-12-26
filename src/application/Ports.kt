@@ -79,6 +79,8 @@ data class LlmRequest(
     val toolResults: List<ToolResult>,
     val executedToolCalls: List<ExecutedToolCall>,
     val purpose: LlmRequestPurpose = LlmRequestPurpose.CHAT,
+    val currentNoteTags: List<String>? = null,
+    val remainingToolCalls: Int? = null,
 )
 
 data class LlmToolSpecification(

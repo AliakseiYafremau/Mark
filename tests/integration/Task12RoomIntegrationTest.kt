@@ -81,7 +81,7 @@ class Task12RoomIntegrationTest {
                 toolName = "create_note",
                 arguments = mapOf(
                     "text" to "Prefers aisle seats",
-                    "tags" to "travel preference",
+                    "tags" to "travel, preference",
                     "confirmationRequired" to "true",
                 ),
             ),
@@ -167,8 +167,8 @@ class Task12RoomIntegrationTest {
         noteRepository.save(
             Note.createAssistantNote(
                 id = "note-1",
-                text = "When I ask for recipes, remind me that I have a nut allergy",
-                tags = listOf("recipes", "allergy"),
+                text = "У пользователя аллергия на орехи",
+                tags = listOf("питание", "здоровье"),
                 reminderTime = Instant.parse("2026-08-07T09:00:00Z"),
                 now = Instant.parse("2026-08-06T09:00:00Z"),
             ),
@@ -181,10 +181,12 @@ class Task12RoomIntegrationTest {
                 override fun respond(request: LlmRequest): LlmOutcome {
                     return if (request.toolResults.isEmpty()) {
                         ToolCallRequest(
-                            toolName = "search_notes",
-                            arguments = mapOf("query" to "recipes"),
+                            toolName = "recall_notes",
+                            arguments = mapOf("query" to "dessert breakfast", "tags" to "питание"),
                         )
                     } else {
+                        assertEquals(listOf("здоровье", "питание"), request.currentNoteTags)
+                        assertTrue(request.toolResults.single().summary.contains("У пользователя аллергия на орехи"))
                         AssistantReply("Since you have a nut allergy, try a berry sorbet.")
                     }
                 }
@@ -213,6 +215,40 @@ class Task12RoomIntegrationTest {
         assertTrue(turn.assistantMessage.text.contains("nut allergy"))
         assertFalse(turn.assistantMessage.text.contains("I found a note"))
         assertEquals(2, turn.chat.messages.size)
+    }
+
+    @Test
+    fun persistedPendingUpdateRejectsAChangedNoteAfterDatabaseReopen() {
+        val now = Instant.parse("2026-12-26T10:00:00Z")
+        noteRepository.save(Note.createUserNote("fact", "Lives in Madrid", listOf("home"), null, now))
+        val clock = FixedClock(now.plusSeconds(60))
+        val ids = SequenceIdGenerator()
+        val gateway = QueueGateway(
+            AssistantReply("City update"),
+            ToolCallRequest("update_note", mapOf("noteId" to "fact", "text" to "Lives in Rome", "confirmationRequired" to "true")),
+        )
+        fun service() = AssistantChatService(
+            chatRepository, settingsRepository, gateway, AssistantToolBus(noteRepository, clock, ids),
+            clock, ids, application.LlmChatTitleGenerator(gateway),
+        )
+        val initial = service()
+        val chatId = initial.createChat().id
+        assertEquals(MessageKind.CONFIRMATION, initial.sendMessage(chatId, "Maybe change city").assistantMessage.kind)
+        database.close()
+        database = MarkDatabase.createAtPath(context, databasePath)
+        chatRepository = RoomBackedChatRepository(database.chatDao())
+        noteRepository = RoomBackedNoteRepository(database.noteDao())
+        settingsRepository = RoomBackedSettingsRepository(database.settingsDao())
+        val changed = noteRepository.list().single()
+        changed.edit("Lives in Paris", listOf("home", "updated"), null, now.plusSeconds(30))
+        noteRepository.save(changed)
+
+        val turn = service().sendMessage(chatId, "yes")
+
+        assertTrue(turn.assistantMessage.text.contains("No pending action was executed"))
+        assertNull(chatRepository.list().single().pendingInteraction)
+        assertEquals("Lives in Paris", noteRepository.list().single().text)
+        assertEquals(listOf("home", "updated"), noteRepository.list().single().tags)
     }
 
     @Test

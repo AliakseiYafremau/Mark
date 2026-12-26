@@ -32,6 +32,14 @@ _Avoid_: Memory entry, item, record
 The Assistant's use of saved Notes while composing a Chat answer. Note Recall stays internal by default and is only surfaced in the reply when the remembered content materially changes the answer.
 _Avoid_: Memory dump, visible retrieval, note listing
 
+**Note Tag**:
+A reusable subject label attached to a Note that helps the Assistant find related saved information. Note Tags arise from the current collection of Notes rather than a fixed vocabulary.
+_Avoid_: Category, predefined label
+
+**Tag Catalog**:
+The set of all distinct Note Tags present in the current collection of Notes. It is the Assistant's vocabulary for choosing tags during Note Recall.
+_Avoid_: Fixed taxonomy, preset tag list
+
 **Note Source**:
 The origin of a Note. A Note Source tells whether the Note was created by the user or by the Assistant.
 _Avoid_: Author, owner, origin

@@ -118,10 +118,7 @@ class Note private constructor(
         }
 
         private fun normalizeTags(tags: List<String>): List<String> {
-            return tags
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
+            return NoteTags.normalize(tags)
         }
 
         private fun reminderStateFor(reminderTime: Instant?): ReminderState {
