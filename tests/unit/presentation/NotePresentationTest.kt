@@ -291,7 +291,7 @@ private fun buildTestContext(clock: Clock): NotesTestContext {
     )
 }
 
-private class NotesInMemoryNoteRepository : NoteRepository {
+private class NotesInMemoryNoteRepository : tests.support.ListBackedNoteRepository() {
     private val notes = linkedMapOf<String, Note>()
 
     override fun list(): List<Note> = notes.values.toList()
@@ -305,7 +305,7 @@ private class NotesInMemoryNoteRepository : NoteRepository {
     }
 }
 
-private class NotesInMemoryChatRepository : ChatRepository {
+private class NotesInMemoryChatRepository : tests.support.ListBackedChatRepository() {
     private val chats = linkedMapOf<String, Chat>()
 
     override fun list(): List<Chat> = chats.values.toList()

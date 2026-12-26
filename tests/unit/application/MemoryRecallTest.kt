@@ -9,7 +9,7 @@ import java.time.Instant
 class MemoryRecallTest {
     private val now = Instant.parse("2026-12-26T12:00:00Z")
     private val storedNotes = linkedMapOf<String, Note>()
-    private val notes = object : NoteRepository {
+    private val notes = object : tests.support.ListBackedNoteRepository() {
         override fun list() = storedNotes.values.toList()
         override fun save(note: Note) { storedNotes[note.id] = note }
         override fun delete(noteId: String) { storedNotes.remove(noteId) }
@@ -352,7 +352,7 @@ class MemoryRecallTest {
 
     private fun service(respond: (LlmRequest) -> LlmOutcome): AssistantChatService {
         val chats = linkedMapOf<String, Chat>()
-        val chatRepo = object : ChatRepository {
+        val chatRepo = object : tests.support.ListBackedChatRepository() {
             override fun list() = chats.values.toList()
             override fun save(chat: Chat) { chats[chat.id] = chat }
         }

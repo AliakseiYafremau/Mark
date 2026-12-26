@@ -9,6 +9,8 @@ class NotesService(
     private val idGenerator: IdGenerator,
     private val logger: AppLogger = NoOpAppLogger,
 ) {
+    fun loadNote(noteId: String): Note = noteRepository.get(noteId)
+        ?: throw NoSuchElementException("Note $noteId was not found.")
     fun listNotes(): List<Note> {
         val notes = noteRepository.list().sortedByDescending { it.updatedAt }
         logger.debug(
@@ -45,8 +47,7 @@ class NotesService(
     }
 
     fun updateNote(noteId: String, text: String, tags: List<String>, reminderTime: Instant?): Note {
-        val existingNote = noteRepository.list().firstOrNull { it.id == noteId }
-            ?: throw NoSuchElementException("Note $noteId was not found.")
+        val existingNote = loadNote(noteId)
         existingNote.edit(
             text = text,
             tags = tags,
@@ -67,14 +68,12 @@ class NotesService(
     }
 
     fun updateManualNote(noteId: String, text: String, tagsText: String): Note {
-        val existingNote = noteRepository.list().firstOrNull { it.id == noteId }
-            ?: throw NoSuchElementException("Note $noteId was not found.")
+        val existingNote = loadNote(noteId)
         return updateNote(existingNote.id, text, manualTags(tagsText), existingNote.reminderTime)
     }
 
     fun deleteNote(noteId: String) {
-        val existingNote = noteRepository.list().firstOrNull { it.id == noteId }
-            ?: throw NoSuchElementException("Note $noteId was not found.")
+        val existingNote = loadNote(noteId)
         noteRepository.delete(existingNote.id)
         logger.info(
             event = "notes.delete.completed",

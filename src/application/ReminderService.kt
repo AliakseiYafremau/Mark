@@ -3,7 +3,6 @@ package application
 import domain.Chat
 import domain.Message
 import domain.Note
-import domain.ReminderState
 
 class ReminderService(
     private val deliveryRepository: ReminderDeliveryRepository,
@@ -18,36 +17,43 @@ class ReminderService(
     fun deliverDueReminders(): ReminderDeliveryResult {
         val now = clock.now()
         val settings = settingsRepository.load()
-        if (!settings.llmConfiguration.isComplete()) {
+        val configured = settings.llmConfiguration.isComplete()
+        if (!configured) {
             logger.warn(
                 event = "reminder.delivery.skipped_incomplete_configuration",
                 metadata = mapOf("provider" to settings.llmConfiguration.provider),
-            )
-            return ReminderDeliveryResult(
-                deliveredChatIds = emptyList(),
-                skippedReminderIds = dueReminders(now).map { it.id },
             )
         }
 
         val deliveredChatIds = mutableListOf<String>()
         val skippedReminderIds = mutableListOf<String>()
-        dueReminders(now).forEach { reminder ->
-            val chat = createReminderChat(reminder, now)
-            val assistantMessage = createReminderMessage(settings.llmConfiguration, chat, reminder, now)
-            if (assistantMessage == null) {
-                skippedReminderIds += reminder.id
-                logger.warn("reminder.delivery.failed", mapOf("note_id" to reminder.id))
-                return@forEach
+        var after: ReminderCursor? = null
+        do {
+            val batch = noteRepository.dueReminders(now, REMINDER_BATCH_SIZE, after)
+            batch.forEach { reminder ->
+                if (!configured) {
+                    skippedReminderIds += reminder.id
+                    return@forEach
+                }
+                val chat = createReminderChat(reminder, now)
+                val assistantMessage = createReminderMessage(settings.llmConfiguration, chat, reminder, now)
+                if (assistantMessage == null) {
+                    skippedReminderIds += reminder.id
+                    logger.warn("reminder.delivery.failed", mapOf("note_id" to reminder.id))
+                    return@forEach
+                }
+                chat.addMessage(assistantMessage)
+                chat.rename(titleGenerator.generateTitle(assistantMessage.text, settings.llmConfiguration, now), now)
+                if (!deliveryRepository.completeDelivery(reminder.id, reminder.reminderTime!!, chat, clock.now())) {
+                    logger.info("reminder.delivery.already_completed_or_changed", mapOf("note_id" to reminder.id))
+                    return@forEach
+                }
+                deliveredChatIds += chat.id
+                logger.info("reminder.delivery.completed", mapOf("chat_id" to chat.id, "note_id" to reminder.id))
             }
-            chat.addMessage(assistantMessage)
-            chat.rename(titleGenerator.generateTitle(assistantMessage.text, settings.llmConfiguration, now), now)
-            if (!deliveryRepository.completeDelivery(reminder.id, reminder.reminderTime!!, chat, clock.now())) {
-                logger.info("reminder.delivery.already_completed_or_changed", mapOf("note_id" to reminder.id))
-                return@forEach
-            }
-            deliveredChatIds += chat.id
-            logger.info("reminder.delivery.completed", mapOf("chat_id" to chat.id, "note_id" to reminder.id))
-        }
+            val last = batch.lastOrNull() ?: break
+            after = ReminderCursor(last.reminderTime!!, last.id)
+        } while (batch.size == REMINDER_BATCH_SIZE)
         return ReminderDeliveryResult(deliveredChatIds, skippedReminderIds)
     }
 
@@ -98,11 +104,6 @@ class ReminderService(
         }
     }
 
-    private fun dueReminders(now: java.time.Instant): List<Note> {
-        return noteRepository.list().filter { note ->
-            note.reminderTime != null &&
-                note.reminderTime!! <= now &&
-                note.reminderState == ReminderState.ACTIVE
-        }
-    }
 }
+
+private const val REMINDER_BATCH_SIZE = 50

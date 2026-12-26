@@ -1,5 +1,7 @@
 package presentation
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -154,6 +156,10 @@ fun MarkApp(
                         strings = strings,
                         chats = chatUiState.chats,
                         selectedChatId = chatUiState.selectedChatId,
+                        hasMore = chatUiState.nextChatCursor != null,
+                        isLoadingMore = chatUiState.isLoadingMoreChats,
+                        loadFailed = chatUiState.chatListLoadFailed,
+                        onLoadMore = chatViewModel::loadMoreChats,
                         onNewChat = {
                             chatViewModel.createChat()
                             shellViewModel.closeDrawer()
@@ -334,6 +340,10 @@ private fun DrawerContent(
     selectedChatId: String?,
     onNewChat: () -> Unit,
     onChatSelected: (String) -> Unit,
+    hasMore: Boolean,
+    isLoadingMore: Boolean,
+    loadFailed: Boolean,
+    onLoadMore: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -352,35 +362,43 @@ private fun DrawerContent(
         ) {
             Text(strings.text("chat.new"))
         }
-        chats.forEach { chat ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-                    .testTag("chat-drawer-item-${chat.id}"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = { onChatSelected(chat.id) },
-                    modifier = Modifier.weight(1f),
+        LazyColumn(modifier = Modifier.weight(1f).testTag("chat-drawer-list")) {
+            items(chats, key = { it.id }) { chat ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                        .testTag("chat-drawer-item-${chat.id}"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    TextButton(
+                        onClick = { onChatSelected(chat.id) },
+                        modifier = Modifier.weight(1f),
                     ) {
-                        if (chat.origin == domain.ChatOrigin.REMINDER) {
-                            ReminderChatIcon()
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (chat.origin == domain.ChatOrigin.REMINDER) {
+                                ReminderChatIcon()
+                            }
+                            Text(
+                                text = chat.title,
+                                fontWeight = if (chat.id == selectedChatId) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                            )
                         }
-                        Text(
-                            text = chat.title,
-                            fontWeight = if (chat.id == selectedChatId) {
-                                FontWeight.SemiBold
-                            } else {
-                                FontWeight.Normal
-                            },
-                        )
                     }
+                }
+            }
+            if (loadFailed) item { Text(strings.text("chat.loadFailed")) }
+            if (hasMore) item {
+                TextButton(onClick = onLoadMore, enabled = !isLoadingMore, modifier = Modifier.testTag("chat-load-more")) {
+                    Text(strings.text(if (isLoadingMore) "chat.loading" else "chat.loadMore"))
                 }
             }
         }

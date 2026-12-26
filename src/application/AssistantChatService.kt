@@ -23,17 +23,22 @@ class AssistantChatService(
 ) {
     private val chatTitleFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-    fun listChats(): List<Chat> {
-        val existingChats = chatRepository.list().sortedByDescending { it.updatedAt }
+    fun listChats(limit: Int = 30, after: ChatCursor? = null): ChatPage {
+        require(limit in 1..100) { "Chat page size must be between 1 and 100." }
+        var page = chatRepository.listPage(limit, after)
         logger.debug(
             event = "chat.list.completed",
-            metadata = mapOf("chat_count" to existingChats.size.toString()),
+            metadata = mapOf("chat_count" to page.items.size.toString()),
         )
-        return if (existingChats.isNotEmpty()) existingChats else listOf(createChat())
+        if (after == null && page.items.isEmpty()) {
+            createChat()
+            page = chatRepository.listPage(limit)
+        }
+        return page
     }
 
     fun loadChat(chatId: String): Chat {
-        val chat = chatRepository.list().firstOrNull { it.id == chatId }
+        val chat = chatRepository.get(chatId)
         if (chat == null) {
             logger.warn(event = "chat.load.failed", metadata = mapOf("chat_id" to chatId))
             throw NoSuchElementException("Chat $chatId was not found.")
@@ -44,11 +49,11 @@ class AssistantChatService(
 
     fun createChat(): Chat {
         val now = clock.now()
-        val existingChats = chatRepository.list()
         val baseTitle = chatTitleFormatter.format(now.atZone(ZoneOffset.UTC))
+        val existingTitles = chatRepository.titlesStartingWith(baseTitle).toSet()
         val chat = Chat.createUserStartedChat(
             id = idGenerator.newId(),
-            title = nextChatTitle(existingChats, baseTitle),
+            title = nextChatTitle(existingTitles, baseTitle),
             now = now,
         )
         chatRepository.save(chat)
@@ -431,11 +436,11 @@ class AssistantChatService(
         return userMessage.trim().lowercase() in setOf("n", "no", "cancel", "stop")
     }
 
-    private fun nextChatTitle(existingChats: List<Chat>, baseTitle: String): String {
-        val sameBaseTitleCount = existingChats.count { chat ->
-            chat.title == baseTitle || chat.title.startsWith("$baseTitle (")
-        }
-        return if (sameBaseTitleCount == 0) baseTitle else "$baseTitle (${sameBaseTitleCount + 1})"
+    private fun nextChatTitle(existingTitles: Set<String>, baseTitle: String): String {
+        if (baseTitle !in existingTitles) return baseTitle
+        var suffix = 2
+        while ("$baseTitle ($suffix)" in existingTitles) suffix++
+        return "$baseTitle ($suffix)"
     }
 }
 

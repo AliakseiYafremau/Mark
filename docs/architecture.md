@@ -30,7 +30,7 @@ flowchart TB
         Reminders["ReminderService<br/>Доставка Reminders"]
         Tools["AssistantToolBus<br/>Поиск и изменение Notes"]
         Recall["NoteRecall<br/>Каталог тегов и ранжированные страницы"]
-        Repos["ChatRepository<br/>NoteRepository<br/>SettingsRepository"]
+        Repos["ChatRepository: get / listPage<br/>NoteRepository: get / dueReminders<br/>SettingsRepository"]
         LLM["LlmGateway"]
         Titles["ChatTitleGenerator<br/>LlmChatTitleGenerator"]
         Delivery["ReminderDeliveryRepository"]
@@ -52,7 +52,7 @@ flowchart TB
         Models["Chat / Message / Note<br/>AppSettings / PendingInteraction"]
     end
 
-    DB[("Room / SQLite<br/>Локальные данные")]
+    DB[("Room v4 / SQLite<br/>Payload и индексируемые поля")]
     API["Groq API<br/>Внешняя AI-модель"]
 
     CVM --> Chat
@@ -117,7 +117,7 @@ sequenceDiagram
 
     User->>UI: Отправить сообщение
     UI->>Service: sendMessage(chatId, text)
-    Service->>Store: Загрузить Chat и AppSettings
+    Service->>Store: Загрузить один Chat по ID и AppSettings
     Note over Service: Добавить сообщение в историю Chat в памяти
 
     opt Первое сообщение в пользовательском Chat
@@ -160,6 +160,33 @@ sequenceDiagram
 
 Исходники: [ChatViewModel](../src/presentation/ChatPresentation.kt), [оркестрация Chat](../src/application/AssistantChatService.kt), [инструменты](../src/application/AssistantToolBus.kt).
 
+## Адресное хранилище и страницы чатов
+
+`ChatRepository.get` и `NoteRepository.get` выбирают одну строку по первичному ключу и возвращают `null`, если объекта нет. Сервисы загрузки превращают отсутствие в `NoSuchElementException`; UI игнорирует неизвестный ID при выборе и переходе из уведомления. NotesService и изменения через Tool Bus используют адресное чтение. `SchedulingNoteRepository` передаёт чтения и выборки пачек хранилищу без перепланирования alarms.
+
+Список чатов использует `ChatSummary`: ID, название, origin и время последнего изменения, без payload и истории. `ChatRepository.listPage` сортирует по времени и ID по убыванию, возвращает курсор следующей страницы. UI начинает с 30 записей, кнопка «More chats» / «Más chats» загружает следующие 30; порт допускает 1–100. Ошибка страницы сохраняет курсор для повтора. Создание/отправка обновляет первую страницу, а ответ от старого запроса подгрузки не заменяет обновлённый список. Выбранный по ID старый чат доступен и вне загруженных страниц. Создание чата подбирает свободный суффикс по индексированной выборке названий, не по всем историям.
+
+```mermaid
+sequenceDiagram
+    participant UI as ChatViewModel
+    participant Service as AssistantChatService
+    participant Store as Room v4
+    UI->>Service: listChats(limit=30, after)
+    Service->>Store: SELECT поля summary, LIMIT 31, курсор времени и ID
+    Store-->>Service: До 30 summary и nextCursor
+    Service-->>UI: ChatPage без историй
+    UI->>Service: loadChat(выбранный ID)
+    Service->>Store: SELECT одну строку по ID
+    Store-->>Service: Payload выбранного Chat
+    Service-->>UI: Chat с историей
+```
+
+Room v4 добавляет в Notes состояние и время reminder, в Chats — название, origin и точное время изменения. Секунды и наносекунды хранятся отдельно. Составные индексы обслуживают поиск наступивших ACTIVE, порядок summary и продолжение страниц; отдельный индекс названий обслуживает выбор заголовка. Репозитории сохраняют payload и скалярные поля одной операцией строки. Миграция 3→4 один раз читает исторические payload, заполняет поля и создаёт индексы; цепочки из 1/2 сохраняют очередь и ключи доставки. Исходные payload не переписываются. Ошибка чтения исторического payload отменяет миграцию без удаления данных.
+
+`list()` остаётся для полного чтения, где оно ещё требуется: поиск памяти, каталог тегов, проверка точного дубля, ручной список Notes и восстановление alarms. Обычная загрузка Chat/Note, список чатов и проверка наступивших reminders больше не используют полный список. Пагинация не является снимком: параллельное изменение ключа сортировки может изменить последующие страницы. История выбранного Chat по-прежнему хранится одним BLOB и загружается целиком.
+
+Исходники: [порты](../src/application/Ports.kt), [типы запросов и страниц](../src/application/StorageQueries.kt), [Room](../src/adapters/RoomStorage.kt), [ADR 0006](adr/0006-indexed-storage-projections.md).
+
 ## Доставка напоминания и уведомление
 
 Reminder — Note с `reminderTime` и состоянием `ACTIVE` или `DONE`. Две независимые задачи WorkManager проверяются примерно каждые 15 минут. `ReminderWorker` требует сеть и генерирует сообщения. `NotificationWorker` публикует сохранённую очередь без сетевого ограничения и без вызовов LLM. После генерации, включая ошибку, запрашивается одноразовая публикация очереди. Подтверждение разрешения в MainActivity также запускает её. Новая одноразовая задача заменяет ожидающую попытку, чтобы не ждать старого backoff, очередь остаётся в Room.
@@ -176,13 +203,19 @@ sequenceDiagram
     participant Platform as AppNotifications
 
     Generator->>Service: deliverDueReminders()
-    Service->>AI: Текст наступившего reminder
-    AI-->>Service: Сообщение ассистента
-    Service->>Titles: generateTitle(сообщение)
-    Titles-->>Service: Название или локальный fallback
-    Service->>Store: completeDelivery(noteId, reminderTime, chat)
-    Note over Store: Одна транзакция, Chat, DONE, очередь и уникальный ключ
-    Store-->>Service: Сохранено или срабатывание уже завершено / изменено
+    loop Пачки по 50, продолжение по времени и ID
+        Service->>Store: Наступившие ACTIVE с now и after
+        Store-->>Service: До 50 Notes через индекс
+        loop Каждая Note в пачке
+            Service->>AI: Текст наступившего reminder
+            AI-->>Service: Сообщение ассистента
+            Service->>Titles: generateTitle(сообщение)
+            Titles-->>Service: Название или локальный fallback
+            Service->>Store: completeDelivery(noteId, reminderTime, chat)
+            Note over Store: Одна транзакция, Chat, DONE, очередь и уникальный ключ
+            Store-->>Service: Сохранено или срабатывание уже завершено / изменено
+        end
+    end
     Generator->>Worker: Запросить публикацию очереди
     Worker->>Publisher: publishPending()
     Publisher->>Store: Прочитать готовые уведомления
@@ -201,7 +234,7 @@ sequenceDiagram
 
 `ReminderNotificationPublisher` зависит только от интерфейсов `NotificationQueue` и `AppNotifications`. `RoomNotificationQueue` управляет сохранённой очередью. `AndroidAppNotifications` отвечает за канал, разрешение, создание Android Notification и вызов NotificationManager, не знает о Room и LLM. Другая реализация AppNotifications подставляется при сборке модулей. При отказе или ошибке показа запись не подтверждается. Ошибка подтверждения оставляет тот же ID для повторной публикации. Android использует ID как tag и `onlyAlertOnce`, повтор заменяет уже отображаемое уведомление без второго сигнала.
 
-Room v3 добавляет `reminder_deliveries`. Миграции v1→v2→v3 сохраняют данные и очередь, существующие чаты не ставятся в очередь заново. DONE означает создание сообщения в чате, а не прочтение уведомления. Точное время фоновой работы зависит от Android, после force-stop нужен запуск приложения.
+Room v3 добавила `reminder_deliveries`, v4 добавляет индексируемые проекции. Миграции v1→v2→v3→v4 сохраняют данные и очередь, существующие чаты не ставятся в очередь заново. ReminderService фиксирует границу `now` в начале вызова и читает наступившие ACTIVE пачками по 50 в порядке времени и ID. Курсор продвигается и при неуспехе LLM: неудачная Note остаётся ACTIVE для следующего запуска, но не закрывает доступ к дальнейшим пачкам. Это ограничение размера SQL-выборки, не общего числа обращений за Worker. DONE означает создание сообщения в чате, а не прочтение уведомления. Точное время фоновой работы зависит от Android, после force-stop нужен запуск приложения.
 
 MainActivity один раз запрашивает `POST_NOTIFICATIONS` на Android 13+. Нажатие передаёт chat id через immutable PendingIntent с уникальным URI. `onCreate` / `onNewIntent` выбирают чат, закрывают Settings и возвращают экран Chat. Неизвестный chat id игнорируется.
 

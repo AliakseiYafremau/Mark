@@ -28,4 +28,15 @@ class SchedulingNoteRepositoryTest {
         assertThrows(IllegalStateException::class.java) { notes.delete(note.id) }
         verify(exactly = 0) { schedule.update(any()); schedule.cancel(any()) }
     }
+
+    @Test fun targetedReadsAndBatchesDelegateWithoutScheduling() {
+        val cutoff = Instant.parse("2026-12-26T10:00:00Z")
+        val cursor = application.ReminderCursor(Instant.EPOCH, "old")
+        every { storage.get("one") } returns note
+        every { storage.dueReminders(cutoff, 5, cursor) } returns listOf(note)
+        assertSame(note, notes.get("one"))
+        assertEquals(listOf(note), notes.dueReminders(cutoff, 5, cursor))
+        verify(exactly = 1) { storage.get("one"); storage.dueReminders(cutoff, 5, cursor) }
+        verify(exactly = 0) { storage.list(); schedule.update(any()); schedule.cancel(any()) }
+    }
 }

@@ -66,6 +66,9 @@ data class ChatUiState(
     val transcript: List<ChatTranscriptEntryUi> = emptyList(),
     val composerText: String = "",
     val isSending: Boolean = false,
+    val nextChatCursor: application.ChatCursor? = null,
+    val isLoadingMoreChats: Boolean = false,
+    val chatListLoadFailed: Boolean = false,
 )
 
 class ChatViewModel(
@@ -73,6 +76,7 @@ class ChatViewModel(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private var localEventIndex = 0
+    private var listRevision = 0
 
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
@@ -81,98 +85,89 @@ class ChatViewModel(
         _uiState.value = _uiState.value.copy(composerText = text)
     }
 
-    fun selectChat(chatId: String) {
-        val chats = container.assistantChatService.listChats()
-        val selectedChat = chats.firstOrNull { it.id == chatId } ?: return
-        _uiState.value = stateFor(
-            chats = chats,
-            selectedChat = selectedChat,
-            composerText = "",
-            isSending = false,
+    fun selectChat(chatId: String): Boolean {
+        val selected = try { container.assistantChatService.loadChat(chatId) } catch (_: NoSuchElementException) { return false }
+        val current = _uiState.value
+        val item = ChatListItemUi(selected.id, selected.title, selected.origin)
+        val items = if (current.chats.any { it.id == chatId }) current.chats.map { if (it.id == chatId) item else it }
+            else current.chats + item
+        _uiState.value = current.copy(
+            chats = items, selectedChatId = selected.id, selectedChatTitle = selected.title,
+            selectedChatOrigin = selected.origin, transcript = selected.messages.map { it.toUi() }, composerText = "",
         )
+        return true
     }
 
     fun createChat() {
-        val createdChat = container.assistantChatService.createChat()
-        val chats = container.assistantChatService.listChats()
-        _uiState.value = stateFor(
-            chats = chats,
-            selectedChat = createdChat,
-            composerText = "",
-            isSending = false,
-        )
+        val created = container.assistantChatService.createChat()
+        refresh(created)
+    }
+
+    fun loadMoreChats() {
+        val current = _uiState.value
+        val cursor = current.nextChatCursor ?: return
+        if (current.isLoadingMoreChats || current.isSending) return
+        val revision = listRevision
+        _uiState.value = current.copy(isLoadingMoreChats = true, chatListLoadFailed = false)
+        viewModelScope.launch(dispatcher) {
+            try {
+                val page = container.assistantChatService.listChats(after = cursor)
+                if (revision == listRevision) {
+                    _uiState.value = _uiState.value.copy(
+                        chats = (_uiState.value.chats + page.items.map { ChatListItemUi(it.id, it.title, it.origin) }).distinctBy { it.id },
+                        nextChatCursor = page.nextCursor, isLoadingMoreChats = false,
+                    )
+                }
+            } catch (_: Exception) {
+                if (revision == listRevision) _uiState.value = _uiState.value.copy(isLoadingMoreChats = false, chatListLoadFailed = true)
+            }
+        }
     }
 
     fun sendMessage() {
         val currentState = _uiState.value
         val chatId = currentState.selectedChatId ?: return
         val text = currentState.composerText.trim()
-        if (text.isBlank() || currentState.isSending) {
-            return
-        }
-
+        if (text.isBlank() || currentState.isSending) return
         _uiState.value = currentState.copy(isSending = true)
         viewModelScope.launch(dispatcher) {
             try {
                 val result = container.assistantChatService.sendMessage(chatId, text)
-                val chats = container.assistantChatService.listChats()
-                _uiState.value = stateFor(
-                    chats = chats,
-                    selectedChat = result.chat,
-                    composerText = "",
-                    isSending = false,
-                )
+                refresh(result.chat)
             } catch (error: Exception) {
-                _uiState.value = currentState.copy(
+                _uiState.value = _uiState.value.copy(
                     isSending = false,
                     transcript = currentState.transcript + ChatTranscriptEntryUi(
-                        id = "local-system-${++localEventIndex}",
-                        role = SpeakerRole.SYSTEM,
-                        kind = MessageKind.SYSTEM_EVENT,
-                        text = error.message ?: "Unable to send message.",
+                        id = "local-system-${++localEventIndex}", role = SpeakerRole.SYSTEM,
+                        kind = MessageKind.SYSTEM_EVENT, text = error.message ?: "Unable to send message.",
                     ),
                 )
             }
         }
     }
 
-    private fun buildInitialState(): ChatUiState {
-        val chats = container.assistantChatService.listChats()
-        val selectedChat = chats.firstOrNull()
-        return if (selectedChat == null) {
-            ChatUiState()
-        } else {
-            stateFor(
-                chats = chats,
-                selectedChat = selectedChat,
-                composerText = "",
-                isSending = false,
-            )
-        }
+    private fun refresh(selected: Chat) {
+        val page = container.assistantChatService.listChats()
+        listRevision++
+        _uiState.value = stateFor(page, selected)
     }
 
-    private fun stateFor(
-        chats: List<Chat>,
-        selectedChat: Chat,
-        composerText: String,
-        isSending: Boolean,
-    ): ChatUiState {
+    private fun buildInitialState(): ChatUiState {
+        val page = container.assistantChatService.listChats()
+        return stateFor(page, container.assistantChatService.loadChat(page.items.first().id))
+    }
+
+    private fun stateFor(page: application.ChatPage, selectedChat: Chat): ChatUiState {
+        val summaries = if (page.items.any { it.id == selectedChat.id }) page.items
+            else page.items + application.ChatSummary.from(selectedChat)
         return ChatUiState(
-            chats = chats.map { chat ->
-                ChatListItemUi(
-                    id = chat.id,
-                    title = chat.title,
-                    origin = chat.origin,
-                )
-            },
-            selectedChatId = selectedChat.id,
-            selectedChatTitle = selectedChat.title,
-            selectedChatOrigin = selectedChat.origin,
-            transcript = selectedChat.messages.map { message -> message.toUi() },
-            composerText = composerText,
-            isSending = isSending,
+            chats = summaries.map { ChatListItemUi(it.id, it.title, it.origin) },
+            selectedChatId = selectedChat.id, selectedChatTitle = selectedChat.title,
+            selectedChatOrigin = selectedChat.origin, transcript = selectedChat.messages.map { it.toUi() },
+            nextChatCursor = page.nextCursor,
         )
     }
+
 }
 
 @Composable

@@ -94,7 +94,7 @@ class NotesViewModel(
     }
 
     fun selectNote(noteId: String) {
-        val note = container.notesService.listNotes().firstOrNull { it.id == noteId } ?: return
+        val note = try { container.notesService.loadNote(noteId) } catch (_: NoSuchElementException) { return }
         editingSource = note.source
         _uiState.value = _uiState.value.copy(
             isEditing = true,

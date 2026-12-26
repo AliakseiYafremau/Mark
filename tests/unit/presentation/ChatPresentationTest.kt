@@ -60,7 +60,7 @@ class ChatPresentationTest {
         try {
             val container = buildContainer(clock = SequenceClock())
             val service = container.assistantChatService
-            val firstChat = service.listChats().single()
+            val firstChat = service.listChats().items.single()
             service.sendMessage(firstChat.id, "Earlier chat")
             val secondChat = service.createChat()
             service.sendMessage(secondChat.id, "Latest chat")
@@ -184,8 +184,76 @@ class ChatPresentationTest {
         composeRule.onNodeWithText("Reminder thread").assertIsDisplayed()
     }
 
-    private fun buildContainer(clock: Clock): AppContainer {
-        val chatRepository = InMemoryChatRepository()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun chatPagesRetryWithoutLosingSelectionAndOpenOldChatsById() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        kotlinx.coroutines.Dispatchers.setMain(dispatcher)
+        try {
+            val stored = InMemoryChatRepository()
+            val base = Instant.parse("2026-08-12T09:00:00Z")
+            repeat(61) { index ->
+                stored.save(Chat.createUserStartedChat("seed-$index", "Chat $index", base.plusSeconds(index.toLong())).apply {
+                    addMessage(domain.Message.userPlainText("message-$index", "History $index", base.plusSeconds(index.toLong())))
+                })
+            }
+            var failNextPage = true
+            var detailReads = 0
+            val repository = object : ChatRepository by stored {
+                override fun get(chatId: String): Chat? { detailReads++; return stored.get(chatId) }
+                override fun listPage(limit: Int, after: application.ChatCursor?): application.ChatPage {
+                    if (after != null && failNextPage) { failNextPage = false; error("disk unavailable") }
+                    return stored.listPage(limit, after)
+                }
+            }
+            val viewModel = ChatViewModel(buildContainer(SequenceClock(), repository), dispatcher)
+            assertEquals(30, viewModel.uiState.value.chats.size)
+            assertEquals(1, detailReads)
+            viewModel.selectChat("seed-0")
+            assertEquals("History 0", viewModel.uiState.value.transcript.single().text)
+            assertEquals("seed-0", viewModel.uiState.value.selectedChatId)
+            val cursor = viewModel.uiState.value.nextChatCursor
+            viewModel.loadMoreChats()
+            assertTrue(viewModel.uiState.value.isLoadingMoreChats)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.chatListLoadFailed)
+            assertEquals(cursor, viewModel.uiState.value.nextChatCursor)
+            viewModel.loadMoreChats()
+            viewModel.loadMoreChats() // Ignore duplicate requests while loading.
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.chatListLoadFailed)
+            assertEquals(61, viewModel.uiState.value.chats.size)
+            viewModel.loadMoreChats()
+            advanceUntilIdle()
+            assertEquals(null, viewModel.uiState.value.nextChatCursor)
+            assertEquals(61, viewModel.uiState.value.chats.map { it.id }.distinct().size)
+            assertEquals(2, detailReads)
+            assertEquals("seed-0", viewModel.uiState.value.selectedChatId)
+            viewModel.selectChat("missing")
+            assertEquals("seed-0", viewModel.uiState.value.selectedChatId)
+        } finally { kotlinx.coroutines.Dispatchers.resetMain() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun oldPageResponseCannotReplaceTheListRefreshedByANewChat() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        kotlinx.coroutines.Dispatchers.setMain(dispatcher)
+        try {
+            val container = buildContainer(SequenceClock())
+            repeat(61) { container.assistantChatService.createChat() }
+            val viewModel = ChatViewModel(container, dispatcher)
+            viewModel.loadMoreChats()
+            viewModel.createChat()
+            val refreshed = viewModel.uiState.value
+            advanceUntilIdle()
+            assertEquals(refreshed, viewModel.uiState.value)
+            assertEquals(30, viewModel.uiState.value.chats.size)
+            assertFalse(viewModel.uiState.value.isLoadingMoreChats)
+        } finally { kotlinx.coroutines.Dispatchers.resetMain() }
+    }
+
+    private fun buildContainer(clock: Clock, chatRepository: ChatRepository = InMemoryChatRepository()): AppContainer {
         val settingsRepository = InMemorySettingsRepository()
         val idGenerator = IncrementingIdGenerator()
         val logger = NoOpLogger()
@@ -221,7 +289,7 @@ class ChatPresentationTest {
     }
 }
 
-private class InMemoryChatRepository : ChatRepository {
+private class InMemoryChatRepository : tests.support.ListBackedChatRepository() {
     private val chats = linkedMapOf<String, Chat>()
 
     override fun list(): List<Chat> = chats.values.toList()
@@ -231,7 +299,7 @@ private class InMemoryChatRepository : ChatRepository {
     }
 }
 
-private class InMemoryNoteRepository : application.NoteRepository {
+private class InMemoryNoteRepository : tests.support.ListBackedNoteRepository() {
     private val notes = linkedMapOf<String, domain.Note>()
 
     override fun list(): List<domain.Note> = notes.values.toList()

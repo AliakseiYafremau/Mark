@@ -331,7 +331,7 @@ private class RecordingSettingsRepository(
     }
 }
 
-private class SettingsInMemoryNoteRepository : NoteRepository {
+private class SettingsInMemoryNoteRepository : tests.support.ListBackedNoteRepository() {
     private val notes = linkedMapOf<String, Note>()
 
     override fun list(): List<Note> = notes.values.toList()
@@ -345,7 +345,7 @@ private class SettingsInMemoryNoteRepository : NoteRepository {
     }
 }
 
-private class SettingsInMemoryChatRepository : ChatRepository {
+private class SettingsInMemoryChatRepository : tests.support.ListBackedChatRepository() {
     private val chats = linkedMapOf<String, Chat>()
 
     override fun list(): List<Chat> = chats.values.toList()

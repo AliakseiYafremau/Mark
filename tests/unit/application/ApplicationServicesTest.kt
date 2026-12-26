@@ -40,6 +40,7 @@ class ApplicationServicesTest {
     @Test
     fun notesServiceCreatesUserNote() {
         val noteRepository = mockk<NoteRepository>()
+        tests.support.stubNoteQueries(noteRepository)
         every { noteRepository.save(any()) } just runs
         val savedNote = slot<Note>()
         every { noteRepository.save(capture(savedNote)) } just runs
@@ -96,8 +97,10 @@ class ApplicationServicesTest {
     @Test
     fun assistantChatServiceCreatesChatAndPostsReply() {
         val chatRepository = mockk<ChatRepository>()
+        tests.support.stubChatQueries(chatRepository)
         val settingsRepository = mockk<SettingsRepository>()
         val noteRepository = mockk<NoteRepository>()
+        tests.support.stubNoteQueries(noteRepository)
         val llmGateway = mockk<LlmGateway>()
 
         val storedChats = linkedMapOf<String, Chat>()
@@ -131,7 +134,7 @@ class ApplicationServicesTest {
             idGenerator = SequenceIdGenerator(),
         )
 
-        val chat = service.listChats().single()
+        val chat = service.listChats().items.single()
         val result = service.sendMessage(chat.id, "Hello")
 
         assertEquals(2, result.chat.messages.size)
@@ -145,8 +148,10 @@ class ApplicationServicesTest {
     @Test
     fun assistantChatServiceRenamesOnlyFreshUserChats() {
         val chatRepository = mockk<ChatRepository>()
+        tests.support.stubChatQueries(chatRepository)
         val settingsRepository = mockk<SettingsRepository>()
         val noteRepository = mockk<NoteRepository>()
+        tests.support.stubNoteQueries(noteRepository)
         val llmGateway = mockk<LlmGateway>()
 
         val storedChats = linkedMapOf<String, Chat>()
@@ -181,7 +186,7 @@ class ApplicationServicesTest {
             idGenerator = SequenceIdGenerator(),
         )
 
-        val chat = service.listChats().single()
+        val chat = service.listChats().items.single()
         val firstTurn = service.sendMessage(chat.id, "Plan groceries for the week")
         val secondTurn = service.sendMessage(chat.id, "Add fruit")
 
@@ -194,8 +199,10 @@ class ApplicationServicesTest {
     fun applicationServicesEmitStructuredLogsWithoutPayloadContent() {
         val logger = RecordingLogger()
         val noteRepository = mockk<NoteRepository>()
+        tests.support.stubNoteQueries(noteRepository)
         val settingsRepository = mockk<SettingsRepository>()
         val chatRepository = mockk<ChatRepository>()
+        tests.support.stubChatQueries(chatRepository)
         val llmGateway = mockk<LlmGateway>()
         val storedChats = linkedMapOf<String, Chat>()
         every { noteRepository.list() } returns emptyList()
@@ -238,7 +245,7 @@ class ApplicationServicesTest {
 
         notesService.createNote("Inspect logs", listOf("debug"), null)
         settingsService.save("Preview", "", "", AppTheme.DARK, AppLocale.ENGLISH)
-        val chat = chatService.listChats().single()
+        val chat = chatService.listChats().items.single()
         chatService.sendMessage(chat.id, "hello")
 
         assertTrue(logger.hasEvent("notes.create.completed"))

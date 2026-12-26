@@ -8,11 +8,16 @@ import java.time.Instant
 
 interface ChatRepository {
     fun list(): List<Chat>
+    fun get(chatId: String): Chat?
+    fun listPage(limit: Int, after: ChatCursor? = null): ChatPage
+    fun titlesStartingWith(prefix: String): List<String>
     fun save(chat: Chat)
 }
 
 interface NoteRepository {
     fun list(): List<Note>
+    fun get(noteId: String): Note?
+    fun dueReminders(now: Instant, limit: Int, after: ReminderCursor? = null): List<Note>
     fun save(note: Note)
     fun delete(noteId: String)
 }

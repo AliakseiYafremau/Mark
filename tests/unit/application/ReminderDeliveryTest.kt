@@ -23,6 +23,7 @@ class ReminderDeliveryTest {
             object : IdGenerator { override fun newId() = "id-${++id}" }, titles)
         init {
             every { notes.list() } returns listOf(reminder)
+            tests.support.stubNoteQueries(notes)
             every { settings.load() } returns AppSettings.create(LlmConfiguration.create("Preview", "", ""), AppTheme.DARK, AppLocale.ENGLISH)
             every { gateway.respond(any()) } returns AssistantReply("Time to call your dentist")
             every { titles.generateTitle(any(), any(), any()) } returns "Dentist appointment"
@@ -80,5 +81,12 @@ class ReminderDeliveryTest {
         val f = Fixture()
         every { f.delivery.completeDelivery(any(), any(), any(), any()) } throws IllegalStateException("disk full")
         f.service.deliverDueReminders()
+    }
+
+    @Test fun failedDueQueryPropagatesBeforeAnyGenerationOrCompletion() {
+        val f = Fixture()
+        every { f.notes.dueReminders(any(), any(), any()) } throws IllegalStateException("read failed")
+        assertThrows(IllegalStateException::class.java) { f.service.deliverDueReminders() }
+        verify(exactly = 0) { f.gateway.respond(any()); f.delivery.completeDelivery(any(), any(), any(), any()) }
     }
 }

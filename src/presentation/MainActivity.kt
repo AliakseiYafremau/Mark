@@ -72,8 +72,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openReminderChat(intent: Intent?) {
         val chatId = intent?.getStringExtra(ReminderChatNavigation.EXTRA_CHAT_ID)?.takeIf { it.isNotBlank() } ?: return
-        if (container.assistantChatService.listChats().none { it.id == chatId }) return
-        ViewModelProvider(this, ChatViewModelFactory(container))[ChatViewModel::class.java].selectChat(chatId)
+        if (!ViewModelProvider(this, ChatViewModelFactory(container))[ChatViewModel::class.java].selectChat(chatId)) return
         ViewModelProvider(this, ShellViewModelFactory())[ShellViewModel::class.java].apply {
             closeSettings()
             returnToChat()

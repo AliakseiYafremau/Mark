@@ -96,7 +96,7 @@ class Task12RoomIntegrationTest {
             idGenerator = idGenerator,
         )
 
-        val chat = service.listChats().single()
+        val chat = service.listChats().items.single()
         val firstTurn = service.sendMessage(chat.id, "Maybe remember I prefer aisle seats")
         assertEquals(MessageKind.CONFIRMATION, firstTurn.assistantMessage.kind)
         assertTrue(noteRepository.list().isEmpty())
@@ -148,7 +148,7 @@ class Task12RoomIntegrationTest {
             idGenerator = SequenceIdGenerator(),
         )
 
-        val chat = service.listChats().single()
+        val chat = service.listChats().items.single()
         val firstTurn = service.sendMessage(chat.id, "Delete the call mom note")
         assertEquals(MessageKind.CHOICE_REQUEST, firstTurn.assistantMessage.kind)
 
@@ -208,7 +208,7 @@ class Task12RoomIntegrationTest {
             idGenerator = SequenceIdGenerator(),
         )
 
-        val chat = service.listChats().single()
+        val chat = service.listChats().items.single()
         val turn = service.sendMessage(chat.id, "Suggest a dessert recipe")
 
         assertEquals(MessageKind.PLAIN_TEXT, turn.assistantMessage.kind)
@@ -316,7 +316,7 @@ class Task12RoomIntegrationTest {
             idGenerator = idGenerator,
         )
 
-        val chat = service.listChats().single()
+        val chat = service.listChats().items.single()
         val firstTurn = service.sendMessage(chat.id, "Help me prepare for travel")
         val secondTurn = service.sendMessage(chat.id, "What else?")
 

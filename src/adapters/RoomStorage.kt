@@ -11,10 +11,15 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Index
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import application.AppLogger
 import application.ChatRepository
+import application.ChatCursor
+import application.ChatPage
+import application.ChatSummary
+import application.ReminderCursor
 import application.NoOpAppLogger
 import application.NoteRepository
 import application.SettingsRepository
@@ -26,12 +31,28 @@ import java.io.ByteArrayOutputStream
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.nio.file.Path
+import java.time.Instant
 
-@Entity(tableName = "chats")
+@Entity(tableName = "chats", indices = [
+    Index(value = ["updated_at_seconds", "updated_at_nanos", "id"], orders = [Index.Order.DESC, Index.Order.DESC, Index.Order.DESC], name = "index_chats_recent"),
+    Index(value = ["title"], name = "index_chats_title"),
+])
 data class StoredChat(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "created_at_epoch_seconds") val createdAtEpochSeconds: Long,
     @ColumnInfo(name = "payload") val payload: ByteArray,
+    @ColumnInfo(defaultValue = "''") val title: String,
+    @ColumnInfo(defaultValue = "'USER'") val origin: String,
+    @ColumnInfo(name = "updated_at_seconds", defaultValue = "0") val updatedAtSeconds: Long,
+    @ColumnInfo(name = "updated_at_nanos", defaultValue = "0") val updatedAtNanos: Int,
+)
+
+data class StoredChatSummary(
+    val id: String,
+    val title: String,
+    val origin: String,
+    @ColumnInfo(name = "updated_at_seconds") val updatedAtSeconds: Long,
+    @ColumnInfo(name = "updated_at_nanos") val updatedAtNanos: Int,
 )
 
 @Entity(tableName = "reminder_notifications")
@@ -49,11 +70,16 @@ interface ReminderDeliveryDao {
     fun save(delivery: CompletedReminderDelivery)
 }
 
-@Entity(tableName = "notes")
+@Entity(tableName = "notes", indices = [
+    Index(value = ["reminder_state", "reminder_at_seconds", "reminder_at_nanos", "id"], name = "index_notes_reminder_due"),
+])
 data class StoredNote(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "created_at_epoch_seconds") val createdAtEpochSeconds: Long,
     @ColumnInfo(name = "payload") val payload: ByteArray,
+    @ColumnInfo(name = "reminder_state", defaultValue = "'DONE'") val reminderState: String,
+    @ColumnInfo(name = "reminder_at_seconds") val reminderAtSeconds: Long?,
+    @ColumnInfo(name = "reminder_at_nanos") val reminderAtNanos: Int?,
 )
 
 @Entity(tableName = "settings")
@@ -64,6 +90,17 @@ data class StoredSettings(
 
 @Dao
 interface ChatDao {
+    @Query("SELECT * FROM chats WHERE id = :chatId")
+    fun findById(chatId: String): StoredChat?
+
+    @Query(RECENT_QUERY)
+    fun recent(limit: Int): List<StoredChatSummary>
+
+    @Query(OLDER_QUERY)
+    fun older(seconds: Long, nanos: Int, id: String, limit: Int): List<StoredChatSummary>
+
+    @Query(TITLES_QUERY)
+    fun titlesStartingWith(pattern: String): List<String>
     @Query("SELECT * FROM chats ORDER BY created_at_epoch_seconds ASC")
     fun list(): List<StoredChat>
 
@@ -78,12 +115,20 @@ interface ChatDao {
 
     @Query("DELETE FROM reminder_notifications WHERE chatId = :chatId")
     fun notificationPosted(chatId: String)
-
-
+    companion object {
+        const val TITLES_QUERY = "SELECT title FROM chats WHERE title GLOB :pattern"
+        const val RECENT_QUERY = "SELECT id, title, origin, updated_at_seconds, updated_at_nanos FROM chats ORDER BY updated_at_seconds DESC, updated_at_nanos DESC, id DESC LIMIT :limit"
+        const val OLDER_QUERY = "SELECT id, title, origin, updated_at_seconds, updated_at_nanos FROM chats WHERE (updated_at_seconds, updated_at_nanos, id) < (:seconds, :nanos, :id) ORDER BY updated_at_seconds DESC, updated_at_nanos DESC, id DESC LIMIT :limit"
+    }
 }
 
 @Dao
 interface NoteDao {
+    @Query(DUE_QUERY)
+    fun due(seconds: Long, nanos: Int, limit: Int): List<StoredNote>
+
+    @Query(DUE_AFTER_QUERY)
+    fun dueAfter(seconds: Long, nanos: Int, afterSeconds: Long, afterNanos: Int, id: String, limit: Int): List<StoredNote>
     @Query("SELECT * FROM notes WHERE id = :noteId")
     fun findById(noteId: String): StoredNote?
 
@@ -95,6 +140,11 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id = :noteId")
     fun delete(noteId: String)
+
+    companion object {
+        const val DUE_QUERY = "SELECT * FROM notes WHERE reminder_state = 'ACTIVE' AND (reminder_at_seconds, reminder_at_nanos) <= (:seconds, :nanos) ORDER BY reminder_at_seconds ASC, reminder_at_nanos ASC, id ASC LIMIT :limit"
+        const val DUE_AFTER_QUERY = "SELECT * FROM notes WHERE reminder_state = 'ACTIVE' AND (reminder_at_seconds, reminder_at_nanos) <= (:seconds, :nanos) AND (reminder_at_seconds, reminder_at_nanos, id) > (:afterSeconds, :afterNanos, :id) ORDER BY reminder_at_seconds ASC, reminder_at_nanos ASC, id ASC LIMIT :limit"
+    }
 }
 
 @Dao
@@ -108,7 +158,7 @@ interface SettingsDao {
 
 @Database(
     entities = [StoredChat::class, StoredNote::class, StoredSettings::class, PendingReminderNotification::class, CompletedReminderDelivery::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class MarkDatabase : RoomDatabase() {
@@ -130,6 +180,35 @@ abstract class MarkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chats ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chats ADD COLUMN origin TEXT NOT NULL DEFAULT 'USER'")
+                db.execSQL("ALTER TABLE chats ADD COLUMN updated_at_seconds INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE chats ADD COLUMN updated_at_nanos INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE notes ADD COLUMN reminder_state TEXT NOT NULL DEFAULT 'DONE'")
+                db.execSQL("ALTER TABLE notes ADD COLUMN reminder_at_seconds INTEGER")
+                db.execSQL("ALTER TABLE notes ADD COLUMN reminder_at_nanos INTEGER")
+                db.query("SELECT id, payload FROM chats").use { rows ->
+                    while (rows.moveToNext()) {
+                        val chat = deserialize<Chat>(rows.getBlob(1))
+                        db.execSQL("UPDATE chats SET title = ?, origin = ?, updated_at_seconds = ?, updated_at_nanos = ? WHERE id = ?",
+                            arrayOf(chat.title, chat.origin.name, chat.updatedAt.epochSecond, chat.updatedAt.nano, rows.getString(0)))
+                    }
+                }
+                db.query("SELECT id, payload FROM notes").use { rows ->
+                    while (rows.moveToNext()) {
+                        val note = deserialize<Note>(rows.getBlob(1))
+                        db.execSQL("UPDATE notes SET reminder_state = ?, reminder_at_seconds = ?, reminder_at_nanos = ? WHERE id = ?",
+                            arrayOf(note.reminderState.name, note.reminderTime?.epochSecond, note.reminderTime?.nano, rows.getString(0)))
+                    }
+                }
+                db.execSQL("CREATE INDEX index_chats_recent ON chats(updated_at_seconds DESC, updated_at_nanos DESC, id DESC)")
+                db.execSQL("CREATE INDEX index_chats_title ON chats(title)")
+                db.execSQL("CREATE INDEX index_notes_reminder_due ON notes(reminder_state, reminder_at_seconds, reminder_at_nanos, id)")
+            }
+        }
+
         fun create(
             context: Context,
             databaseName: String = DEFAULT_DATABASE_NAME,
@@ -138,7 +217,7 @@ abstract class MarkDatabase : RoomDatabase() {
                 context,
                 MarkDatabase::class.java,
                 databaseName,
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).allowMainThreadQueries().build()
         }
 
         fun createAtPath(
@@ -149,7 +228,7 @@ abstract class MarkDatabase : RoomDatabase() {
                 context,
                 MarkDatabase::class.java,
                 databasePath.toAbsolutePath().toString(),
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).allowMainThreadQueries().build()
         }
     }
 }
@@ -158,6 +237,25 @@ class RoomBackedChatRepository(
     private val chatDao: ChatDao,
     private val logger: AppLogger = NoOpAppLogger,
 ) : ChatRepository {
+    override fun get(chatId: String): Chat? {
+        val chat = chatDao.findById(chatId)?.let { deserialize<Chat>(it.payload) }
+        logger.debug("repository.chat.load.completed", mapOf("chat_id" to chatId, "found" to (chat != null).toString()))
+        return chat
+    }
+
+    override fun listPage(limit: Int, after: ChatCursor?): ChatPage {
+        require(limit in 1..100) { "Chat page size must be between 1 and 100." }
+        val rows = if (after == null) chatDao.recent(limit + 1)
+        else chatDao.older(after.updatedAt.epochSecond, after.updatedAt.nano, after.id, limit + 1)
+        val items = rows.take(limit).map { ChatSummary(it.id, it.title, domain.ChatOrigin.valueOf(it.origin), Instant.ofEpochSecond(it.updatedAtSeconds, it.updatedAtNanos.toLong())) }
+        logger.debug("repository.chat.page.completed", mapOf("chat_count" to items.size.toString(), "has_more" to (rows.size > limit).toString()))
+        return ChatPage(items, if (rows.size > limit) items.last().let { ChatCursor(it.updatedAt, it.id) } else null)
+    }
+
+    override fun titlesStartingWith(prefix: String): List<String> {
+        val pattern = prefix.replace("[", "[[]").replace("*", "[*]").replace("?", "[?]") + "*"
+        return chatDao.titlesStartingWith(pattern)
+    }
     override fun list(): List<Chat> {
         val chats = chatDao.list().map { deserialize<Chat>(it.payload) }
         logger.debug("repository.chat.list.completed", mapOf("chat_count" to chats.size.toString()))
@@ -170,6 +268,10 @@ class RoomBackedChatRepository(
                 id = chat.id,
                 createdAtEpochSeconds = chat.createdAt.epochSecond,
                 payload = serialize(chat),
+                title = chat.title,
+                origin = chat.origin.name,
+                updatedAtSeconds = chat.updatedAt.epochSecond,
+                updatedAtNanos = chat.updatedAt.nano,
             ),
         )
         logger.info("repository.chat.save.completed", mapOf("chat_id" to chat.id))
@@ -182,6 +284,19 @@ class RoomBackedNoteRepository(
     private val noteDao: NoteDao,
     private val logger: AppLogger = NoOpAppLogger,
 ) : NoteRepository {
+    override fun get(noteId: String): Note? {
+        val note = noteDao.findById(noteId)?.let { deserialize<Note>(it.payload) }
+        logger.debug("repository.note.load.completed", mapOf("note_id" to noteId, "found" to (note != null).toString()))
+        return note
+    }
+
+    override fun dueReminders(now: Instant, limit: Int, after: ReminderCursor?): List<Note> {
+        require(limit in 1..100) { "Reminder batch size must be between 1 and 100." }
+        val rows = if (after == null) noteDao.due(now.epochSecond, now.nano, limit)
+        else noteDao.dueAfter(now.epochSecond, now.nano, after.reminderTime.epochSecond, after.reminderTime.nano, after.id, limit)
+        logger.debug("repository.note.due.completed", mapOf("note_count" to rows.size.toString()))
+        return rows.map { deserialize<Note>(it.payload) }
+    }
     override fun list(): List<Note> {
         val notes = noteDao.list().map { deserialize<Note>(it.payload) }
         logger.debug("repository.note.list.completed", mapOf("note_count" to notes.size.toString()))
@@ -194,6 +309,9 @@ class RoomBackedNoteRepository(
                 id = note.id,
                 createdAtEpochSeconds = note.createdAt.epochSecond,
                 payload = serialize(note),
+                reminderState = note.reminderState.name,
+                reminderAtSeconds = note.reminderTime?.epochSecond,
+                reminderAtNanos = note.reminderTime?.nano,
             ),
         )
         logger.info("repository.note.save.completed", mapOf("note_id" to note.id))

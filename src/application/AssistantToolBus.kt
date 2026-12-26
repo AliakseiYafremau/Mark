@@ -408,7 +408,7 @@ class AssistantToolBus(
     }
 
     private fun loadNote(noteId: String): Note {
-        return noteRepository.list().firstOrNull { it.id == noteId }
+        return noteRepository.get(noteId)
             ?: throw NoSuchElementException("Note $noteId was not found.")
     }
 

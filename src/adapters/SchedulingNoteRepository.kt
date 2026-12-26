@@ -10,6 +10,9 @@ class SchedulingNoteRepository(
     private val schedule: ReminderSchedule,
 ) : NoteRepository {
     override fun list() = storage.list()
+    override fun get(noteId: String) = storage.get(noteId)
+    override fun dueReminders(now: java.time.Instant, limit: Int, after: application.ReminderCursor?) =
+        storage.dueReminders(now, limit, after)
 
     override fun save(note: Note) {
         storage.save(note)
