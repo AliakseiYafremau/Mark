@@ -23,7 +23,12 @@ class LlmChatTitleGenerator(
             addMessage(Message.userPlainText("title-generation-message", prompt, now))
         }
         return try {
-            val outcome = llmGateway.respond(LlmRequest(configuration, conversation, prompt, emptyList(), emptyList(), emptyList()))
+            val outcome = llmGateway.respond(
+                LlmRequest(
+                    configuration, conversation, prompt, emptyList(), emptyList(), emptyList(),
+                    purpose = LlmRequestPurpose.CHAT_TITLE,
+                ),
+            )
             (outcome as? AssistantReply)?.text?.trim()?.trim('"', '\'')?.trim()?.takeIf { it.isNotBlank() } ?: fallback
         } catch (error: Exception) {
             logger.warn("chat.title.failed", mapOf("error_type" to error.javaClass.simpleName))

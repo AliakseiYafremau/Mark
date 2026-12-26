@@ -11,7 +11,7 @@
 - [ ] Assistant-created tags remain free-form in subject matter but are normalized into short reusable forms.
 - [ ] The Assistant usually adds a few retrieval-helpful tags when saving a Note.
 - [ ] Ordinary contradictions update an existing Note instead of creating a duplicate.
-- [ ] Overwrites of serious identity facts, hard constraints, or durable preferences require explicit confirmation.
+- [ ] An explicit user instruction to change a specific fact authorizes that update, including important facts. Implied or ambiguous changes require clarification. A clearly requested single-note deletion is immediate and undoable; ambiguous targets require clarification, and bulk or irreversible deletion requires confirmation.
 - [ ] Chat recall uses a dedicated recall-oriented tool contract rather than a generic free-text note search.
 - [ ] Recall searches note text, tags, and normalized fact phrasing and returns ranked results relevant to the current answer.
 
@@ -27,5 +27,11 @@
 ## Testing Decisions
 
 - Verify the behavior at the `AssistantChatService` seam with real tool-call loops rather than testing prompt strings or internal helper details.
-- Add coverage for semantic fact saving, tag normalization, contradiction update behavior, serious-fact overwrite confirmation, and recall when the later query wording differs from the saved wording.
+- Add coverage for semantic fact saving, tag normalization, contradiction update behavior, explicitly authorized important-fact updates, clarification of ambiguous changes, and recall when the later query wording differs from the saved wording.
 - Keep retrieval behavior tests focused on externally visible answer quality and visible chat-side effects, not on internal scoring implementation.
+
+## Requirements clarification — 2026-12-26
+
+User-approved Q6 and Q23 in the [Assistant behavior specification](../../assistant-behavior/spec.md) refine the original blanket important-fact and deletion confirmation rules. This is a requirements change, not a delivered implementation.
+
+The documentation phase prepared the instruction texts. A subsequent [connection task](../../assistant-behavior/issues/01-connect-instructions.md) packages them as application resources and selects them for the existing runtime scenarios, without new product capabilities or agent tests. Immediate deletion is conditional on undo being available; the current irreversible delete still requires confirmation. Connecting these instructions does not close this issue or demonstrate the recall criteria.

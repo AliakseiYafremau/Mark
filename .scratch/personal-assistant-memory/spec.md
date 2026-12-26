@@ -2,6 +2,10 @@
 
 Status: ready-for-agent
 
+## Subsequent requirements — 2026-12-26
+
+The [final Assistant behavior specification](../assistant-behavior/spec.md) supersedes older requirements below where explicitly stated: Q6 allows explicitly authorized important-fact updates, Q21 allows proactive conversations grounded in saved plans and commitments, and Q22 allows inferred reminders for clearly stated upcoming obligations. Q24–Q28 constrain initiative to existing reminders with a new Chat per occurrence and no frequency caps or quiet hours. Q23 allows immediate single-note deletion only when undo exists; current irreversible deletion still requires confirmation. Q29–Q30 allow useful personal information to be saved autonomously and require reminders to begin with concrete assistance. After preparing the documentation, the user authorized connecting those texts to the three existing runtime scenarios. The runtime now selects packaged instructions by LlmRequest.purpose; tools and product capabilities are unchanged, and no agent tests are added. Older broader proactivity restrictions do not exclude initiative through the existing reminder mechanism. These are behavioral requirements, not evidence that the implementation satisfies them; tasks 14–16 remain open.
+
 ## Problem Statement
 
 The user needs a local-first personal assistant that stays useful across chats without turning into a generic note database. A plain chat assistant forgets stable facts, plans, and commitments, while a plain notes app cannot actively use stored knowledge during conversation or proactively raise reminders in the same conversational surface.

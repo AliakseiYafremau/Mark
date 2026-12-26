@@ -65,6 +65,12 @@ object NoOpAppLogger : AppLogger {
     override fun log(level: LogLevel, event: String, metadata: Map<String, String>, error: Throwable?) = Unit
 }
 
+enum class LlmRequestPurpose {
+    CHAT,
+    REMINDER,
+    CHAT_TITLE,
+}
+
 data class LlmRequest(
     val configuration: LlmConfiguration,
     val conversation: Chat,
@@ -72,6 +78,7 @@ data class LlmRequest(
     val availableTools: List<LlmToolSpecification>,
     val toolResults: List<ToolResult>,
     val executedToolCalls: List<ExecutedToolCall>,
+    val purpose: LlmRequestPurpose = LlmRequestPurpose.CHAT,
 )
 
 data class LlmToolSpecification(

@@ -40,6 +40,7 @@ android {
         getByName("main") {
             manifest.srcFile("android/AndroidManifest.xml")
             res.srcDir("src/presentation/res")
+            resources.srcDir("src/application/resources")
             java.srcDirs(
                 "src/domain",
                 "src/application",

@@ -15,3 +15,7 @@
 
 - Implemented inside the issue `03` chat-action runtime together with pending choice and confirmation handling.
 - Verified by the delete-confirmation application tests on 2026-08-10.
+
+## Subsequent requirements — 2026-12-26
+
+The completed checklist above records the original implementation. Q23 in the [Assistant behavior specification](../../assistant-behavior/spec.md) replaces blanket deletion confirmation with immediate undoable deletion for a clearly requested single Note, target clarification for ambiguous requests, and confirmation for bulk or irreversible deletion. The new behavior is not yet implemented; this issue remains a historical record of the delivered V1 behavior.

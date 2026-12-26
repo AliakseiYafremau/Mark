@@ -75,6 +75,7 @@ class ReminderService(
                     availableTools = emptyList(),
                     toolResults = emptyList(),
                     executedToolCalls = emptyList(),
+                    purpose = LlmRequestPurpose.REMINDER,
                 ),
             )
         ) {

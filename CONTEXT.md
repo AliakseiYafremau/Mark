@@ -1,12 +1,16 @@
 # Personal Assistant Memory
 
-This context models a chat-centered personal assistant that uses user Notes during conversation and can initiate reminder-driven chats. The system exists to keep the assistant useful across conversations without turning the product into a generic note database.
+This context models a chat-centered personal assistant that uses user Notes during conversation and can proactively help with saved plans and commitments. The system exists to keep the assistant useful across conversations and in everyday life without turning the product into a generic note database.
 
 ## Language
 
 **Assistant**:
-The conversational agent the user chats with. The Assistant sees the current chat history and the user's Notes, and acts through typed tools.
+The single conversational assistant the user chats with. The Assistant uses the current Chat and can recall the user's Notes as shared memory across Chats.
 _Avoid_: Bot, model, LLM
+
+**Proactive Message**:
+A Message the Assistant initiates because a saved plan or commitment provides a concrete reason to help, without a new user request. A Proactive Message offers timely assistance and accounts for what the user has already completed or declined.
+_Avoid_: Unsolicited tip, engagement message
 
 **Chat**:
 A conversation thread with its own message history. A user may have many Chats, and the Assistant only sees the history of the current Chat.
@@ -25,7 +29,7 @@ A basic memory object stored in the note collection and visible across chats. A 
 _Avoid_: Memory entry, item, record
 
 **Note Recall**:
-The Assistant's use of saved Notes while composing a Chat answer. Note Recall happens through the `search_notes` tool, stays internal by default, and is only surfaced in the reply when the remembered content materially changes the answer.
+The Assistant's use of saved Notes while composing a Chat answer. Note Recall stays internal by default and is only surfaced in the reply when the remembered content materially changes the answer.
 _Avoid_: Memory dump, visible retrieval, note listing
 
 **Note Source**:

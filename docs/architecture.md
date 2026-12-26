@@ -142,6 +142,8 @@ sequenceDiagram
 
 Доступные инструменты: `search_notes`, `create_note`, `update_note`, `delete_note`, `create_reminder`, `close_reminder`. Notes не загружаются в контекст заранее: модель сама выбирает поиск. Сейчас поиск проверяет вхождение строки в текст или теги. Истории других Chats в запрос не включаются. Preview возвращает шаблонный ответ без внешнего запроса и без самостоятельных вызовов инструментов.
 
+`LlmRequest.purpose` выбирает инструкцию существующего сценария: `CHAT` для разговора, `REMINDER` для первого сообщения напоминания, `CHAT_TITLE` для названия. Обычный ответ пользователя в reminder-чате снова использует `CHAT`, независимо от origin. [AssistantInstructions](../src/adapters/AssistantInstructions.kt) загружает один из трёх утверждённых текстов из [ресурсов приложения](../src/application/resources/assistant-instructions/), подключённых через `main.resources`. Groq получает выбранный текст системным сообщением вместе с прежними датой, временем и часовым поясом. Тексты из `.scratch/` и `.agents/` во время работы не читаются. Reminder и название по-прежнему генерируются без инструментов. Это подключение инструкций, а не новый механизм доставки или проверки памяти; [результат работы](../.scratch/assistant-behavior/issues/01-connect-instructions.md).
+
 Исходники: [ChatViewModel](../src/presentation/ChatPresentation.kt), [оркестрация Chat](../src/application/AssistantChatService.kt), [инструменты](../src/application/AssistantToolBus.kt).
 
 ## Доставка напоминания и уведомление

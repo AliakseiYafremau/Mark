@@ -117,8 +117,9 @@ class GroqLlmGateway(
     private fun buildRequestBody(request: LlmRequest, model: String): String {
         val temporalContext = "Current local date and time: ${java.time.ZonedDateTime.now(clock)}. " +
             "Time zone: ${clock.zone.id}. Resolve relative dates using this context."
+        val instructions = AssistantInstructions.forPurpose(request.purpose)
         val messageJson = buildList {
-            add(jsonObject(mapOf("role" to jsonString("system"), "content" to jsonString("$SYSTEM_PROMPT\n$temporalContext"))))
+            add(jsonObject(mapOf("role" to jsonString("system"), "content" to jsonString("$instructions\n$temporalContext"))))
             request.conversation.messages.forEach { message ->
                 toApiMessage(message)?.let(::add)
             }
@@ -298,15 +299,6 @@ class GroqLlmGateway(
 
     private companion object {
         const val DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
-        const val SYSTEM_PROMPT =
-            "You are the Assistant in a local-first personal memory app. " +
-                "Answer the user directly when no memory action is needed. " +
-                "Save information that may be useful later as notes when the conversation provides it. " +
-                "Use search_notes only when the user's request may depend on saved personal context such as notes, plans, reminders, preferences, or prior commitments. " +
-                "Do not use search_notes for general knowledge or standalone factual questions. " +
-                "Use the available tools when you should create, update, delete, search, create reminders, or close reminders. " +
-                "Do not mention the fact that you searched notes unless the remembered content materially changes the answer. " +
-                "Prefer concise replies. When a remembered constraint materially changes the answer, mention it explicitly."
     }
 }
 
