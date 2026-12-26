@@ -3,6 +3,9 @@ package app
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import application.LogLevel
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -32,6 +35,20 @@ class ReminderWorker(context: Context, parameters: WorkerParameters) : Worker(co
 
     companion object {
         const val WORK_NAME = "reminder-delivery"
+
+        fun enqueue(context: Context, occurrence: String) {
+            val builder = OneTimeWorkRequestBuilder<ReminderWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.MINUTES)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            }
+            val request = builder.build()
+            // A new alarm must not wait behind a failed occurrence's backoff.
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "reminder-due:$occurrence", ExistingWorkPolicy.KEEP, request,
+            )
+        }
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<ReminderWorker>(15, TimeUnit.MINUTES)

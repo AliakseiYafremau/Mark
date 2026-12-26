@@ -217,6 +217,7 @@ fun SettingsDialog(
     onModelSelected: (String) -> Unit,
     onApiKeyChanged: (String) -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         modifier = Modifier.testTag("settings-dialog"),
         onDismissRequest = onDismiss,
@@ -234,6 +235,16 @@ fun SettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(
+                            android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            android.net.Uri.parse("package:${context.packageName}"),
+                        ))
+                    }) {
+                        Text(strings.text("reminders.permission.open"))
+                    }
+                }
                 SelectionField(
                     label = strings.text("settings.theme"),
                     value = themeLabel(uiState.theme, strings),

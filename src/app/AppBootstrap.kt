@@ -23,7 +23,9 @@ class AppBootstrap(
         val database = MarkDatabase.create(context)
         try {
             val settings = RoomBackedSettingsRepository(database.settingsDao(), logger)
-            val notes = RoomBackedNoteRepository(database.noteDao(), logger)
+            val notes = SchedulingNoteRepository(
+                RoomBackedNoteRepository(database.noteDao(), logger), ReminderAlarms(context),
+            )
             val chats = RoomBackedChatRepository(database.chatDao(), logger)
             val clock = SystemClock()
             val ids = UuidGenerator()

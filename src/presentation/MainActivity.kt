@@ -45,6 +45,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        app.ReminderAlarms.restore(applicationContext)
+        if (Build.VERSION.SDK_INT < 31 || app.ReminderAlarms(applicationContext).canScheduleExactly()) return
+        val preferences = getSharedPreferences("reminder_permission", MODE_PRIVATE)
+        if (preferences.getBoolean("explained", false)) return
+        preferences.edit().putBoolean("explained", true).apply()
+        val strings = Strings(container.settingsService.load().locale)
+        android.app.AlertDialog.Builder(this)
+            .setTitle(strings.text("reminders.permission.title"))
+            .setMessage(strings.text("reminders.permission.explanation"))
+            .setPositiveButton(strings.text("reminders.permission.open")) { _, _ ->
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    android.net.Uri.parse("package:$packageName")))
+            }
+            .setNegativeButton(strings.text("common.cancel"), null)
+            .show()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
