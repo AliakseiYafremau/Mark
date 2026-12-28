@@ -50,6 +50,23 @@ class TargetedStorageTest {
         assertThrows(Exception::class.java) { notes.get("bad") }
     }
 
+    @Test fun deletingReminderChatRemovesQueuedNotificationAndRetainsDeliveryRecord() {
+        chats.save(chat("reminder", reminder = true))
+        chats.save(chat("other"))
+        val delivery = CompletedReminderDelivery("note", now.toString(), "reminder")
+        database.deliveryDao().save(delivery)
+        database.chatDao().enqueueNotification(PendingReminderNotification("reminder"))
+
+        assertTrue(chats.delete("reminder"))
+        assertFalse(chats.delete("reminder"))
+        assertNull(chats.get("reminder"))
+        assertEquals(listOf("other"), chats.listPage(30).items.map { it.id })
+        assertTrue(database.deliveryDao().exists(delivery.noteId, delivery.reminderTime))
+        assertEquals(0, database.openHelper.readableDatabase.query(
+            "SELECT count(*) FROM reminder_notifications",
+        ).use { it.moveToFirst(); it.getInt(0) })
+    }
+
     @Test fun summariesAreOrderedAndPagedWithoutReadingPayloads() {
         chats.save(chat("old", now.minusSeconds(1)))
         chats.save(chat("a"))

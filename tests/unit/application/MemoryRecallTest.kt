@@ -349,6 +349,7 @@ class MemoryRecallTest {
         val chats = linkedMapOf<String, Chat>()
         val chatRepo = object : tests.support.ListBackedChatRepository() {
             override fun list() = chats.values.toList()
+            override fun delete(chatId: String) = chats.remove(chatId) != null
             override fun save(chat: Chat) { chats[chat.id] = chat }
         }
         val settings = object : SettingsRepository {

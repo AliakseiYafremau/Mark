@@ -12,6 +12,9 @@ interface ChatRepository {
     fun listPage(limit: Int, after: ChatCursor? = null): ChatPage
     fun titlesStartingWith(prefix: String): List<String>
     fun save(chat: Chat)
+    /** Updates an existing chat atomically. Returns false if the chat was deleted. */
+    fun updateExisting(chat: Chat): Boolean
+    fun delete(chatId: String): Boolean
 }
 
 interface NoteRepository {

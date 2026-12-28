@@ -351,6 +351,8 @@ private class SettingsInMemoryChatRepository : tests.support.ListBackedChatRepos
 
     override fun list(): List<Chat> = chats.values.toList()
 
+    override fun delete(chatId: String): Boolean = chats.remove(chatId) != null
+
     override fun save(chat: Chat) {
         chats[chat.id] = chat
     }

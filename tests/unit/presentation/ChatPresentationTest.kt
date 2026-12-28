@@ -317,6 +317,64 @@ class ChatPresentationTest {
         } finally { kotlinx.coroutines.Dispatchers.resetMain() }
     }
 
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun creatingAnotherChatKeepsDeletionBlockedUntilTheReplyFinishes() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        kotlinx.coroutines.Dispatchers.setMain(dispatcher)
+        try {
+            val stored = InMemoryChatRepository()
+            val viewModel = ChatViewModel(buildContainer(SequenceClock(), stored), dispatcher)
+            val sendingChatId = requireNotNull(viewModel.uiState.value.selectedChatId)
+            viewModel.sendMessage("Question")
+
+            viewModel.createChat()
+            assertTrue(viewModel.uiState.value.isSending)
+            viewModel.deleteChat(sendingChatId)
+            assertTrue(stored.get(sendingChatId) != null)
+
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.isSending)
+            viewModel.deleteChat(sendingChatId)
+            assertEquals(null, stored.get(sendingChatId))
+            assertFalse(viewModel.uiState.value.chats.any { it.id == sendingChatId })
+        } finally {
+            kotlinx.coroutines.Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun deletingAnotherChatKeepsTheDraftAndAllowsRetryAfterStorageFailure() {
+        val stored = InMemoryChatRepository()
+        var failDelete = true
+        val repository = object : ChatRepository by stored {
+            override fun delete(chatId: String): Boolean {
+                check(!failDelete) { "Disk unavailable" }
+                return stored.delete(chatId)
+            }
+        }
+        val container = buildContainer(SequenceClock(), repository)
+        val other = container.assistantChatService.createChat()
+        val selected = container.assistantChatService.createChat()
+        val viewModel = ChatViewModel(container)
+        viewModel.updateComposer("Unsent draft")
+
+        viewModel.deleteChat(other.id)
+
+        assertTrue(viewModel.uiState.value.chatDeleteFailed)
+        assertTrue(viewModel.uiState.value.chats.any { it.id == other.id })
+        assertEquals("Unsent draft", viewModel.uiState.value.composerText)
+
+        failDelete = false
+        viewModel.deleteChat(other.id)
+
+        assertFalse(viewModel.uiState.value.chatDeleteFailed)
+        assertEquals(listOf(selected.id), viewModel.uiState.value.chats.map { it.id })
+        assertEquals(selected.id, viewModel.uiState.value.selectedChatId)
+        assertEquals("Unsent draft", viewModel.uiState.value.composerText)
+        assertEquals(null, stored.get(other.id))
+    }
+
     private fun buildContainer(clock: Clock, chatRepository: ChatRepository = InMemoryChatRepository()): AppContainer {
         val settingsRepository = InMemorySettingsRepository()
         val idGenerator = IncrementingIdGenerator()
@@ -357,6 +415,8 @@ private class InMemoryChatRepository : tests.support.ListBackedChatRepository() 
     private val chats = linkedMapOf<String, Chat>()
 
     override fun list(): List<Chat> = chats.values.toList()
+
+    override fun delete(chatId: String): Boolean = chats.remove(chatId) != null
 
     override fun save(chat: Chat) {
         chats[chat.id] = chat

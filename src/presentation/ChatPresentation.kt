@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ChatListItemUi(
     val id: String,
@@ -75,6 +76,7 @@ data class ChatUiState(
     val nextChatCursor: application.ChatCursor? = null,
     val isLoadingMoreChats: Boolean = false,
     val chatListLoadFailed: Boolean = false,
+    val chatDeleteFailed: Boolean = false,
 )
 
 class ChatViewModel(
@@ -106,7 +108,40 @@ class ChatViewModel(
 
     fun createChat() {
         val created = container.assistantChatService.createChat()
-        refresh(created)
+        val page = container.assistantChatService.listChats()
+        listRevision++
+        _uiState.value = stateFor(page, created).copy(isSending = _uiState.value.isSending)
+    }
+
+    fun deleteChat(chatId: String) {
+        val current = _uiState.value
+        if (current.isSending || current.isLoadingMoreChats || current.chats.none { it.id == chatId }) return
+
+        try {
+            container.assistantChatService.deleteChat(chatId)
+        } catch (_: Exception) {
+            _uiState.value = current.copy(chatDeleteFailed = true)
+            return
+        }
+
+        val remaining = current.chats.filterNot { it.id == chatId }
+        val updated = current.copy(chats = remaining, chatDeleteFailed = false)
+        if (current.selectedChatId != chatId) {
+            _uiState.value = updated
+            return
+        }
+
+        _uiState.value = updated.copy(
+            selectedChatId = null, selectedChatTitle = "", selectedChatOrigin = null,
+            transcript = emptyList(), composerText = "",
+        )
+        try {
+            if (remaining.firstOrNull()?.let { selectChat(it.id) } != true) {
+                _uiState.value = buildInitialState()
+            }
+        } catch (_: Exception) {
+            _uiState.value = _uiState.value.copy(chatListLoadFailed = true)
+        }
     }
 
     fun loadMoreChats() {
@@ -115,9 +150,9 @@ class ChatViewModel(
         if (current.isLoadingMoreChats || current.isSending) return
         val revision = listRevision
         _uiState.value = current.copy(isLoadingMoreChats = true, chatListLoadFailed = false)
-        viewModelScope.launch(dispatcher) {
+        viewModelScope.launch {
             try {
-                val page = container.assistantChatService.listChats(after = cursor)
+                val page = withContext(dispatcher) { container.assistantChatService.listChats(after = cursor) }
                 if (revision == listRevision) {
                     _uiState.value = _uiState.value.copy(
                         chats = (_uiState.value.chats + page.items.map { ChatListItemUi(it.id, it.title, it.origin) }).distinctBy { it.id },
@@ -144,10 +179,15 @@ class ChatViewModel(
         val text = (textOverride ?: currentState.composerText).trim()
         if (text.isBlank() || currentState.isSending) return
         _uiState.value = currentState.copy(isSending = true)
-        viewModelScope.launch(dispatcher) {
+        viewModelScope.launch {
             try {
-                val result = container.assistantChatService.sendMessage(chatId, text)
-                refresh(result.chat)
+                val (page, chat) = withContext(dispatcher) {
+                    val service = container.assistantChatService
+                    val result = service.sendMessage(chatId, text)
+                    service.listChats() to result.chat
+                }
+                listRevision++
+                _uiState.value = stateFor(page, chat)
             } catch (error: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isSending = false,
@@ -158,12 +198,6 @@ class ChatViewModel(
                 )
             }
         }
-    }
-
-    private fun refresh(selected: Chat) {
-        val page = container.assistantChatService.listChats()
-        listRevision++
-        _uiState.value = stateFor(page, selected)
     }
 
     private fun buildInitialState(): ChatUiState {

@@ -42,6 +42,12 @@ class AssistantChatService(
         return chat
     }
 
+    fun deleteChat(chatId: String): Boolean {
+        val deleted = chatRepository.delete(chatId)
+        logger.info("chat.delete.completed", mapOf("chat_id" to chatId, "deleted" to deleted.toString()))
+        return deleted
+    }
+
     fun createChat(): Chat {
         val now = clock.now()
         val baseTitle = chatTitleFormatter.format(now.atZone(ZoneOffset.UTC))
@@ -84,7 +90,10 @@ class AssistantChatService(
         val assistantMessage = createAssistantMessage(settings, existingChat, userMessage.text)
         existingChat.addMessage(assistantMessage)
 
-        chatRepository.save(existingChat)
+        if (!chatRepository.updateExisting(existingChat)) {
+            logger.info("chat.send.discarded", mapOf("chat_id" to chatId))
+            throw NoSuchElementException("Chat $chatId was deleted before the reply could be saved.")
+        }
         logger.info(
             event = "chat.send.completed",
             metadata = mapOf(

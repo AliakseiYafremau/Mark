@@ -24,6 +24,11 @@ fun dueNotes(notes: List<Note>, now: Instant, limit: Int, after: ReminderCursor?
 
 abstract class ListBackedChatRepository : ChatRepository {
     override fun get(chatId: String) = list().find { it.id == chatId }
+    override fun updateExisting(chat: Chat): Boolean {
+        if (get(chat.id) == null) return false
+        save(chat)
+        return true
+    }
     override fun listPage(limit: Int, after: ChatCursor?) = chatPage(list(), limit, after)
     override fun titlesStartingWith(prefix: String) = list().map { it.title }.filter { it.startsWith(prefix) }
 }
@@ -35,6 +40,13 @@ abstract class ListBackedNoteRepository : NoteRepository {
 
 fun stubChatQueries(repository: ChatRepository) {
     every { repository.get(any()) } answers { repository.list().find { it.id == firstArg<String>() } }
+    every { repository.updateExisting(any()) } answers {
+        val chat = firstArg<Chat>()
+        if (repository.get(chat.id) == null) false else {
+            repository.save(chat)
+            true
+        }
+    }
     every { repository.listPage(any(), any()) } answers { chatPage(repository.list(), firstArg(), arg(1)) }
     every { repository.titlesStartingWith(any()) } answers { repository.list().map { it.title }.filter { it.startsWith(firstArg<String>()) } }
 }

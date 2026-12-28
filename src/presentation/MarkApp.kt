@@ -6,17 +6,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,9 +37,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.testTag
@@ -153,6 +159,9 @@ fun MarkApp(
                         isLoadingMore = chatUiState.isLoadingMoreChats,
                         loadFailed = chatUiState.chatListLoadFailed,
                         onLoadMore = chatViewModel::loadMoreChats,
+                        deleteEnabled = !chatUiState.isSending && !chatUiState.isLoadingMoreChats,
+                        deleteFailed = chatUiState.chatDeleteFailed,
+                        onDeleteChat = chatViewModel::deleteChat,
                         onNewChat = {
                             chatViewModel.createChat()
                             shellViewModel.closeDrawer()
@@ -343,7 +352,34 @@ private fun DrawerContent(
     isLoadingMore: Boolean,
     loadFailed: Boolean,
     onLoadMore: () -> Unit,
+    deleteEnabled: Boolean,
+    deleteFailed: Boolean,
+    onDeleteChat: (String) -> Unit,
 ) {
+    var deleteTarget by remember { mutableStateOf<ChatListItemUi?>(null) }
+    deleteTarget?.let { chat ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(strings.text("chat.delete.title")) },
+            text = { Text(strings.text("chat.delete.description").format(chat.title)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteTarget = null
+                        onDeleteChat(chat.id)
+                    },
+                    enabled = deleteEnabled,
+                    modifier = Modifier.testTag("confirm-delete-chat"),
+                ) {
+                    Text(strings.text("chat.delete"), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text(strings.text("common.cancel")) }
+            },
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -361,15 +397,26 @@ private fun DrawerContent(
         ) {
             Text(strings.text("chat.new"))
         }
+        if (deleteFailed) MarkStatus(strings.text("chat.delete.failed"))
         LazyColumn(modifier = Modifier.weight(1f).testTag("chat-drawer-list")) {
             items(chats, key = { it.id }) { chat ->
-                NavigationDrawerItem(
-                    selected = chat.id == selectedChatId,
-                    onClick = { onChatSelected(chat.id) },
-                    modifier = Modifier.padding(vertical = MarkSpacing.tiny).testTag("chat-drawer-item-${chat.id}"),
-                    icon = if (chat.origin == domain.ChatOrigin.REMINDER) { { ReminderChatIcon() } } else null,
-                    label = { Text(chat.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NavigationDrawerItem(
+                        selected = chat.id == selectedChatId,
+                        onClick = { onChatSelected(chat.id) },
+                        modifier = Modifier.weight(1f).padding(vertical = MarkSpacing.tiny)
+                            .testTag("chat-drawer-item-${chat.id}"),
+                        icon = if (chat.origin == domain.ChatOrigin.REMINDER) { { ReminderChatIcon() } } else null,
+                        label = { Text(chat.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    )
+                    IconButton(
+                        onClick = { deleteTarget = chat },
+                        enabled = deleteEnabled,
+                        modifier = Modifier.testTag("delete-chat-${chat.id}"),
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = strings.text("chat.delete.title"))
+                    }
+                }
             }
             if (loadFailed) item { MarkStatus(strings.text("chat.loadFailed")) }
             if (hasMore) item {

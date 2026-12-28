@@ -29,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -97,6 +98,32 @@ class Task12RoomIntegrationTest {
         val result = reopened.sendMessage(id, "Remember")
         assertEquals("Remembered", result.assistantMessage.text)
         assertEquals("Prefers aisle seats", noteRepository.list().single().text)
+    }
+
+    @Test
+    fun replyCannotRecreateChatDeletedDuringGeneration() {
+        val clock = FixedClock(Instant.parse("2026-08-06T09:14:00Z"))
+        val ids = SequenceIdGenerator()
+        val gateway = object : LlmGateway {
+            override fun respond(request: LlmRequest): LlmOutcome {
+                if (request.purpose == application.LlmRequestPurpose.CHAT_TITLE) {
+                    return AssistantReply("Title")
+                }
+                assertTrue(chatRepository.delete(request.conversation.id))
+                return AssistantReply("Late reply")
+            }
+        }
+        val service = AssistantChatService(chatRepository, settingsRepository, gateway,
+            AssistantToolBus(noteRepository, clock, ids), clock, ids, application.LlmChatTitleGenerator(gateway))
+        val deletedChat = service.createChat()
+        val otherChat = service.createChat()
+
+        assertThrows(NoSuchElementException::class.java) {
+            service.sendMessage(deletedChat.id, "Question")
+        }
+
+        assertNull(chatRepository.get(deletedChat.id))
+        assertEquals(listOf(otherChat.id), chatRepository.listPage(30).items.map { it.id })
     }
 
     @Test

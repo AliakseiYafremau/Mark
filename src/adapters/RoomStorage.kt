@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Index
 import application.AppLogger
 import application.ChatRepository
@@ -105,6 +107,9 @@ interface ChatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun save(chat: StoredChat)
 
+    @Update
+    fun updateExisting(chat: StoredChat): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun enqueueNotification(notification: PendingReminderNotification)
 
@@ -113,6 +118,16 @@ interface ChatDao {
 
     @Query("DELETE FROM reminder_notifications WHERE chatId = :chatId")
     fun notificationPosted(chatId: String)
+
+    @Query("DELETE FROM chats WHERE id = :chatId")
+    fun deleteChatRow(chatId: String): Int
+
+    @Transaction
+    fun deleteChat(chatId: String): Boolean {
+        notificationPosted(chatId)
+        return deleteChatRow(chatId) != 0
+    }
+
     companion object {
         const val TITLES_QUERY = "SELECT title FROM chats WHERE title GLOB :pattern"
         const val RECENT_QUERY = "SELECT id, title, origin, updated_at_seconds, updated_at_nanos FROM chats ORDER BY updated_at_seconds DESC, updated_at_nanos DESC, id DESC LIMIT :limit"
@@ -220,21 +235,27 @@ class RoomBackedChatRepository(
     }
 
     override fun save(chat: Chat) {
-        chatDao.save(
-            StoredChat(
-                id = chat.id,
-                createdAtEpochSeconds = chat.createdAt.epochSecond,
-                payload = serialize(chat),
-                title = chat.title,
-                origin = chat.origin.name,
-                updatedAtSeconds = chat.updatedAt.epochSecond,
-                updatedAtNanos = chat.updatedAt.nano,
-            ),
-        )
+        chatDao.save(chat.toStoredChat())
         logger.info("repository.chat.save.completed", mapOf("chat_id" to chat.id))
     }
 
+    override fun updateExisting(chat: Chat): Boolean = chatDao.updateExisting(chat.toStoredChat()) != 0
 
+    private fun Chat.toStoredChat() = StoredChat(
+        id = id,
+        createdAtEpochSeconds = createdAt.epochSecond,
+        payload = serialize(this),
+        title = title,
+        origin = origin.name,
+        updatedAtSeconds = updatedAt.epochSecond,
+        updatedAtNanos = updatedAt.nano,
+    )
+
+    override fun delete(chatId: String): Boolean {
+        val deleted = chatDao.deleteChat(chatId)
+        logger.info("repository.chat.delete.completed", mapOf("chat_id" to chatId, "deleted" to deleted.toString()))
+        return deleted
+    }
 }
 
 class RoomBackedNoteRepository(

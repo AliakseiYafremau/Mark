@@ -32,7 +32,7 @@ flowchart TB
         Reminders["ReminderService<br/>Доставка Reminders"]
         Tools["AssistantToolBus<br/>Поиск и изменение Notes"]
         Recall["NoteRecall<br/>Каталог тегов и ранжированные страницы"]
-        Repos["ChatRepository: get / listPage<br/>NoteRepository: get / dueReminders<br/>SettingsRepository"]
+        Repos["ChatRepository: get / listPage / updateExisting / delete<br/>NoteRepository: get / dueReminders<br/>SettingsRepository"]
         LLM["LlmGateway"]
         Titles["ChatTitleGenerator<br/>LlmChatTitleGenerator"]
         Delivery["ReminderDeliveryRepository"]
@@ -143,7 +143,7 @@ sequenceDiagram
         Service->>AI: Контекст, текущие теги, результаты и оставшийся бюджет
     end
     AI-->>Service: AssistantReply(text, suggestedReplies)
-    Service->>Store: Сохранить Chat с ответом и событиями
+    Service->>Store: Обновить существующий Chat с ответом и событиями
     Service-->>UI: ChatTurnResult
     UI-->>User: Текст и необязательные кнопки ответов
     opt Пользователь нажимает кнопку или пишет свой ответ
@@ -201,6 +201,10 @@ sequenceDiagram
 `list()` остаётся для полного чтения, где оно ещё требуется: поиск памяти, каталог тегов, проверка точного дубля, ручной список Notes и восстановление alarms. Обычная загрузка Chat/Note, список чатов и проверка наступивших reminders больше не используют полный список. Пагинация не является снимком: параллельное изменение ключа сортировки может изменить последующие страницы. История выбранного Chat по-прежнему хранится одним BLOB и загружается целиком.
 
 Исходники: [порты](../src/application/Ports.kt), [типы запросов и страниц](../src/application/StorageQueries.kt), [Room](../src/adapters/RoomStorage.kt), [ADR 0006](adr/0006-indexed-storage-projections.md).
+
+Подтверждённое удаление из бокового списка проходит через `ChatViewModel.deleteChat`, `AssistantChatService.deleteChat` и `ChatRepository.delete`. Room в одной транзакции удаляет строку чата с историей и запись из очереди уведомлений. Ключ завершённой доставки сохраняется для дедупликации напоминаний. Повторное удаление отсутствующего ID возвращает `false`. ViewModel удаляет элемент из загруженного списка, сохраняет выбор и черновик для другого чата и блокирует удаление во время отправки сообщения или подгрузки списка.
+
+Создание нового чата во время отправки сохраняет блокировку удаления до завершения запроса. Для записи готового ответа `ChatRepository.updateExisting` выполняет один `UPDATE` по первичному ключу. Если чат успели удалить, запрос обновляет ноль строк, а сервис отбрасывает готовый ответ.
 
 ## Доставка напоминания и уведомление
 

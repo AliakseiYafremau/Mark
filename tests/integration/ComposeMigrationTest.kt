@@ -5,6 +5,7 @@ import adapters.RoomBackedSettingsRepository
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -149,6 +150,41 @@ class ComposeMigrationTest {
         openDrawer()
         selectMigrationChat()
         waitForText("You said: Hello migration", substring = true)
+    }
+
+    @Test
+    fun drawerConfirmsChatDeletionAndRemovesHistoryFromRoom() {
+        val repository = adapters.RoomBackedChatRepository(database.chatDao())
+        val originalId = repository.list().single().id
+        openDrawer()
+        composeRule.onNodeWithTag("new-chat-action").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        waitForDrawerClosed()
+        val newId = repository.list().single { it.id != originalId }.id
+
+        composeRule.onNodeWithTag("chat-composer-input").performTextReplacement("History to delete")
+        composeRule.onNodeWithTag("chat-send-button").performClick()
+        waitForText("You said: History to delete", substring = true)
+
+        openDrawer()
+        composeRule.onNodeWithTag("delete-chat-$newId").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        composeRule.onNodeWithText("Cancel").performClick()
+        org.junit.Assert.assertEquals(2, repository.get(newId)?.messages?.size)
+
+        composeRule.onNodeWithTag("delete-chat-$newId").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        composeRule.onNodeWithTag("confirm-delete-chat").performClick()
+        composeRule.onNodeWithTag("chat-drawer-item-$newId").assertDoesNotExist()
+        org.junit.Assert.assertNull(repository.get(newId))
+        composeRule.onNodeWithTag("chat-drawer-item-$originalId").assertIsSelected()
+        org.junit.Assert.assertEquals(originalId, repository.list().single().id)
+
+        composeRule.onNodeWithTag("delete-chat-$originalId").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        composeRule.onNodeWithTag("confirm-delete-chat").performClick()
+        composeRule.onNodeWithTag("chat-drawer-item-$originalId").assertDoesNotExist()
+        org.junit.Assert.assertNull(repository.get(originalId))
+        org.junit.Assert.assertTrue(repository.list().single().messages.isEmpty())
     }
 
     private fun selectMigrationChat() {
