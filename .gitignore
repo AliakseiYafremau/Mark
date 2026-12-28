@@ -15,6 +15,18 @@
 
 # Local machine configuration
 /local.properties
+/.air/mcp.json
+/.air/worktree.json
+/.air/plans/
+/.aws/
+/.codex/
+
+# Local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
 
 # Android signing artifacts
 *.jks

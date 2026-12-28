@@ -23,6 +23,34 @@ import java.time.Instant
 
 class GroqLlmGatewayTest {
     @Test
+    fun rejectedToolCallsDoNotExposeGeneratedArgumentsInChat() {
+        val errors = listOf(
+            """{"code" : "tool_use_failed", "message":"private note"}""",
+            """{"failed_generation":"<function=create_note>private note"}""",
+        )
+        for (error in errors) {
+            assertEquals(
+                LlmError("Groq rejected a tool call. Please rephrase your request and try again."),
+                transportFailure("""HTTP 400: {"error":$error}"""),
+            )
+        }
+    }
+
+    @Test
+    fun unrelatedHttpErrorsKeepTheirOriginalMessage() {
+        for (payload in listOf("""{"error":{"code":"invalid_request"}}""", "Bad Request")) {
+            assertEquals(LlmError("Groq request failed: HTTP 400: $payload"), transportFailure("HTTP 400: $payload"))
+        }
+    }
+
+    private fun transportFailure(message: String): application.LlmOutcome {
+        val transport = object : JsonHttpTransport {
+            override fun postJson(url: String, apiKey: String, body: String): String = throw IllegalStateException(message)
+        }
+        return GroqLlmGateway(transport).respond(request("custom/model"))
+    }
+
+    @Test
     fun suggestedReplyToolBecomesAnAssistantMessageAndPreservesOptionsInHistory() {
         val response = """{"choices":[{"message":{"tool_calls":[{"id":"reply-1","function":{"name":"respond_with_options","arguments":"{\"text\":\"Удалить заметку?\",\"replies\":[\"Удалить\",\"Оставить\"]}"}}]}}]}"""
         val transport = RecordingTransport(response)

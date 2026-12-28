@@ -105,6 +105,10 @@ class GroqLlmGateway(
             )
             parseResponse(responseBody)
         } catch (error: Exception) {
+            if (isRejectedToolCall(error.message)) {
+                logger.warn(event = "llm.groq.tool_call.rejected", metadata = mapOf("model" to model))
+                return LlmError("Groq rejected a tool call. Please rephrase your request and try again.")
+            }
             logger.error(
                 event = "llm.groq.request.failed",
                 metadata = mapOf("model" to model),
@@ -112,6 +116,18 @@ class GroqLlmGateway(
             )
             LlmError("Groq request failed: ${error.message ?: error::class.simpleName.orEmpty()}")
         }
+    }
+
+    private fun isRejectedToolCall(message: String?): Boolean {
+        if (message == null || !message.startsWith("HTTP ")) return false
+        val payload = message.substringAfter(':', "")
+        val error = try {
+            JsonParser(payload).parseObject().objectValue("error")
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        return error.entries["code"] == JsonValue.JsonString("tool_use_failed") ||
+            "failed_generation" in error.entries
     }
 
     private fun buildRequestBody(request: LlmRequest, model: String): String {
