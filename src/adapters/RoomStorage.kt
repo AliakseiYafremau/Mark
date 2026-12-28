@@ -12,8 +12,6 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Index
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
 import application.AppLogger
 import application.ChatRepository
 import application.ChatCursor
@@ -168,47 +166,6 @@ abstract class MarkDatabase : RoomDatabase() {
     abstract fun settingsDao(): SettingsDao
 
     companion object {
-        val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS reminder_notifications (chatId TEXT NOT NULL, PRIMARY KEY(chatId))")
-            }
-        }
-
-        val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS reminder_deliveries (noteId TEXT NOT NULL, reminderTime TEXT NOT NULL, chatId TEXT NOT NULL, PRIMARY KEY(noteId, reminderTime))")
-            }
-        }
-
-        val MIGRATION_3_4 = object : Migration(3, 4) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE chats ADD COLUMN title TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE chats ADD COLUMN origin TEXT NOT NULL DEFAULT 'USER'")
-                db.execSQL("ALTER TABLE chats ADD COLUMN updated_at_seconds INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE chats ADD COLUMN updated_at_nanos INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE notes ADD COLUMN reminder_state TEXT NOT NULL DEFAULT 'DONE'")
-                db.execSQL("ALTER TABLE notes ADD COLUMN reminder_at_seconds INTEGER")
-                db.execSQL("ALTER TABLE notes ADD COLUMN reminder_at_nanos INTEGER")
-                db.query("SELECT id, payload FROM chats").use { rows ->
-                    while (rows.moveToNext()) {
-                        val chat = deserialize<Chat>(rows.getBlob(1))
-                        db.execSQL("UPDATE chats SET title = ?, origin = ?, updated_at_seconds = ?, updated_at_nanos = ? WHERE id = ?",
-                            arrayOf(chat.title, chat.origin.name, chat.updatedAt.epochSecond, chat.updatedAt.nano, rows.getString(0)))
-                    }
-                }
-                db.query("SELECT id, payload FROM notes").use { rows ->
-                    while (rows.moveToNext()) {
-                        val note = deserialize<Note>(rows.getBlob(1))
-                        db.execSQL("UPDATE notes SET reminder_state = ?, reminder_at_seconds = ?, reminder_at_nanos = ? WHERE id = ?",
-                            arrayOf(note.reminderState.name, note.reminderTime?.epochSecond, note.reminderTime?.nano, rows.getString(0)))
-                    }
-                }
-                db.execSQL("CREATE INDEX index_chats_recent ON chats(updated_at_seconds DESC, updated_at_nanos DESC, id DESC)")
-                db.execSQL("CREATE INDEX index_chats_title ON chats(title)")
-                db.execSQL("CREATE INDEX index_notes_reminder_due ON notes(reminder_state, reminder_at_seconds, reminder_at_nanos, id)")
-            }
-        }
-
         fun create(
             context: Context,
             databaseName: String = DEFAULT_DATABASE_NAME,
@@ -217,7 +174,7 @@ abstract class MarkDatabase : RoomDatabase() {
                 context,
                 MarkDatabase::class.java,
                 databaseName,
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).allowMainThreadQueries().build()
+            ).allowMainThreadQueries().build()
         }
 
         fun createAtPath(
@@ -228,7 +185,7 @@ abstract class MarkDatabase : RoomDatabase() {
                 context,
                 MarkDatabase::class.java,
                 databasePath.toAbsolutePath().toString(),
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).allowMainThreadQueries().build()
+            ).allowMainThreadQueries().build()
         }
     }
 }

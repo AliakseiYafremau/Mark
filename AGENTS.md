@@ -47,6 +47,10 @@ The repo uses the default canonical triage labels. See `docs/agents/triage-label
 
 This repo is configured as a single-context repo with `CONTEXT.md` at the root and ADRs under `docs/adr/`. See `docs/agents/domain.md`.
 
+### Database schema before the first release
+
+Keep only the current Room schema until the first release. Do not add database migrations, legacy schema fixtures, or migration tests. Test persistence against the current schema. Use a fresh development database when the schema or serialized data format becomes incompatible.
+
 ### Engineering docs
 
 - Logging guidance lives in `docs/agents/logging.md`.

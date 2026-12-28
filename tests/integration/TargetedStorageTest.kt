@@ -1,9 +1,7 @@
 package tests.integration
 
 import adapters.*
-import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import application.*
 import domain.*
@@ -13,8 +11,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.io.ByteArrayOutputStream
-import java.io.ObjectOutputStream
 import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
@@ -221,87 +217,10 @@ class TargetedStorageTest {
         assertThrows(NoSuchElementException::class.java) { noteService.loadNote("missing") }
     }
 
-    @Test fun migrationsFromEverySupportedVersionBackfillMetadataAndPreserveAllPayloads() {
-        (1..3).forEach { version -> verifyMigration(version) }
-    }
-
-    @Test fun invalidLegacyPayloadAbortsMigrationWithoutDroppingData() {
-        val oldName = "invalid-migration.db"
-        context.deleteDatabase(oldName)
-        createLegacy(oldName, 3).use { old ->
-            old.execSQL("INSERT INTO notes VALUES ('broken', 0, X'010203')")
-        }
-        val failed = MarkDatabase.create(context, oldName)
-        try { assertThrows(Exception::class.java) { failed.openHelper.writableDatabase } } finally { failed.close() }
-        SQLiteDatabase.openDatabase(context.getDatabasePath(oldName).path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
-            assertEquals(3, old.version)
-            old.rawQuery("SELECT payload FROM notes WHERE id='broken'", null).use { row -> row.moveToFirst(); assertArrayEquals(byteArrayOf(1,2,3), row.getBlob(0)) }
-            old.rawQuery("PRAGMA table_info(notes)", null).use { columns ->
-                val names = mutableListOf<String>()
-                while (columns.moveToNext()) names += columns.getString(1)
-                assertFalse(names.contains("reminder_state"))
-            }
-        }
-        context.deleteDatabase(oldName)
-    }
-
-    private fun verifyMigration(version: Int) {
-        val oldName = "targeted-migration-$version.db"
-        context.deleteDatabase(oldName)
-        val oldChat = chat("old", now, true).apply {
-            addMessage(Message.assistantPlainText("message", "Already delivered", now))
-
-        }
-        val oldNote = note("due", now)
-        val done = note("done", now).apply { markReminderDone(now) }
-        val settings = AppSettings.create(LlmConfiguration.create("preview", "", ""), AppTheme.DARK, AppLocale.SPANISH)
-        val payloads = listOf("chats" to (oldChat.id to bytes(oldChat)), "notes" to (oldNote.id to bytes(oldNote)),
-            "notes" to (done.id to bytes(done)), "settings" to ("app-settings" to bytes(settings)))
-        createLegacy(oldName, version).use { old ->
-            payloads.forEach { (table, record) ->
-                old.insertOrThrow(table, null, ContentValues().apply {
-                    put("id", record.first); put("payload", record.second)
-                    if (table != "settings") put("created_at_epoch_seconds", now.epochSecond)
-                })
-            }
-            if (version >= 2) old.execSQL("INSERT INTO reminder_notifications VALUES ('old')")
-            if (version == 3) old.execSQL("INSERT INTO reminder_deliveries VALUES ('done', '${now}', 'old')")
-        }
-        val migrated = MarkDatabase.create(context, oldName)
-        try {
-            val chatRepo = RoomBackedChatRepository(migrated.chatDao())
-            val noteRepo = RoomBackedNoteRepository(migrated.noteDao())
-            assertEquals(ChatSummary.from(oldChat), chatRepo.listPage(1).items.single())
-            assertEquals("Already delivered", chatRepo.get("old")!!.messages.single().text)
-            assertEquals(listOf("due"), noteRepo.dueReminders(now, 10).map { it.id })
-            assertEquals(ReminderState.DONE, noteRepo.get("done")!!.reminderState)
-            assertEquals(AppLocale.SPANISH, RoomBackedSettingsRepository(migrated.settingsDao()).load().locale)
-            assertEquals(if (version >= 2) 1 else 0, RoomNotificationQueue(migrated.chatDao()).pending().size)
-            assertEquals(version == 3, migrated.deliveryDao().exists("done", now.toString()))
-            assertEquals(4, migrated.openHelper.writableDatabase.version)
-            payloads.forEach { (table, record) ->
-                migrated.openHelper.writableDatabase.query("SELECT payload FROM $table WHERE id = ?", arrayOf(record.first)).use { row ->
-                    row.moveToFirst(); assertArrayEquals(record.second, row.getBlob(0))
-                }
-            }
-        } finally { migrated.close() }
-        context.deleteDatabase(oldName)
-    }
-
-    private fun createLegacy(name: String, version: Int): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).apply {
-        execSQL("CREATE TABLE chats (id TEXT NOT NULL PRIMARY KEY, created_at_epoch_seconds INTEGER NOT NULL, payload BLOB NOT NULL)")
-        execSQL("CREATE TABLE notes (id TEXT NOT NULL PRIMARY KEY, created_at_epoch_seconds INTEGER NOT NULL, payload BLOB NOT NULL)")
-        execSQL("CREATE TABLE settings (id TEXT NOT NULL PRIMARY KEY, payload BLOB NOT NULL)")
-        if (version >= 2) execSQL("CREATE TABLE reminder_notifications (chatId TEXT NOT NULL PRIMARY KEY)")
-        if (version == 3) execSQL("CREATE TABLE reminder_deliveries (noteId TEXT NOT NULL, reminderTime TEXT NOT NULL, chatId TEXT NOT NULL, PRIMARY KEY(noteId, reminderTime))")
-        this.version = version
-    }
-
     private fun corruptPayload(table: String, id: String) = database.openHelper.writableDatabase
         .execSQL("UPDATE $table SET payload = X'010203' WHERE id = ?", arrayOf(id))
     private fun note(id: String, time: Instant?) = Note.createUserNote(id, "Task $id", listOf("tag"), time, now.minusSeconds(60))
     private fun chat(id: String, time: Instant = now, reminder: Boolean = false) =
         if (reminder) Chat.createReminderStartedChat(id, "Title $id", "trigger", time)
         else Chat.createUserStartedChat(id, "Title $id", time)
-    private fun bytes(value: Any) = ByteArrayOutputStream().apply { ObjectOutputStream(this).use { it.writeObject(value) } }.toByteArray()
 }
