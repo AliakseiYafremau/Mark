@@ -26,9 +26,8 @@ Project logging is a debugging and diagnostics aid, not an audit trail.
 - App/bootstrap: startup and container creation
 - Settings: load and save completion
 - Chats: list, load, create, send start, send completion
-- Pending interaction flow: confirmation accepted/rejected/invalid, choice invalid/completed
 - LLM flow: provider routing, request start, reply success, tool call, empty response, transport failure
-- Tool flow: tool request, confirmation required, choice required, no match, completion
+- Tool flow: tool request, invalid arguments, no match, completion
 - Repositories: list/load/save/delete completion
 - Notes: list, create, update, delete completion
 

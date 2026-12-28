@@ -72,42 +72,31 @@ class Task12RoomIntegrationTest {
     }
 
     @Test
-    fun visibleSaveActionAndConfirmationFlowPersistThroughRoom() {
+    fun suggestedRepliesPersistAndAgreementReturnsToAssistantThroughRoom() {
         val clock = FixedClock(Instant.parse("2026-08-06T09:14:00Z"))
-        val idGenerator = SequenceIdGenerator()
-        val llmGateway = QueueGateway(
+        val ids = SequenceIdGenerator()
+        val gateway = QueueGateway(
             AssistantReply("Aisle seats"),
-            ToolCallRequest(
-                toolName = "create_note",
-                arguments = mapOf(
-                    "text" to "Prefers aisle seats",
-                    "tags" to "travel, preference",
-                    "confirmationRequired" to "true",
-                ),
-            ),
+            AssistantReply("Remember aisle seats?", listOf("Remember", "No thanks")),
+            ToolCallRequest("create_note", mapOf("text" to "Prefers aisle seats", "tags" to "travel, preference")),
+            AssistantReply("Remembered"),
         )
-        val service = AssistantChatService(
-            chatRepository = chatRepository,
-            settingsRepository = settingsRepository,
-            llmGateway = llmGateway,
-            titleGenerator = application.LlmChatTitleGenerator(llmGateway),
-            toolBus = AssistantToolBus(noteRepository, clock, idGenerator),
-            clock = clock,
-            idGenerator = idGenerator,
-        )
-
-        val chat = service.listChats().items.single()
-        val firstTurn = service.sendMessage(chat.id, "Maybe remember I prefer aisle seats")
-        assertEquals(MessageKind.CONFIRMATION, firstTurn.assistantMessage.kind)
+        val service = AssistantChatService(chatRepository, settingsRepository, gateway,
+            AssistantToolBus(noteRepository, clock, ids), clock, ids, application.LlmChatTitleGenerator(gateway))
+        val id = service.createChat().id
+        service.sendMessage(id, "Maybe remember I prefer aisle seats")
         assertTrue(noteRepository.list().isEmpty())
-
-        val secondTurn = service.sendMessage(chat.id, "yes")
-        assertEquals(MessageKind.SYSTEM_EVENT, secondTurn.assistantMessage.kind)
-        assertTrue(secondTurn.assistantMessage.text.contains("create_note saved note"))
-        assertNull(secondTurn.chat.pendingInteraction)
-        val savedNote = noteRepository.list().single()
-        assertEquals("Prefers aisle seats", savedNote.text)
-        assertEquals(listOf("travel", "preference"), savedNote.tags)
+        database.close()
+        database = MarkDatabase.createAtPath(context, databasePath)
+        chatRepository = RoomBackedChatRepository(database.chatDao())
+        noteRepository = RoomBackedNoteRepository(database.noteDao())
+        settingsRepository = RoomBackedSettingsRepository(database.settingsDao())
+        assertEquals(listOf("Remember", "No thanks"), chatRepository.get(id)!!.messages.last().suggestedReplies)
+        val reopened = AssistantChatService(chatRepository, settingsRepository, gateway,
+            AssistantToolBus(noteRepository, clock, ids), clock, ids, application.LlmChatTitleGenerator(gateway))
+        val result = reopened.sendMessage(id, "Remember")
+        assertEquals("Remembered", result.assistantMessage.text)
+        assertEquals("Prefers aisle seats", noteRepository.list().single().text)
     }
 
     @Test
@@ -137,6 +126,10 @@ class Task12RoomIntegrationTest {
                     toolName = "delete_note",
                     arguments = mapOf("query" to "call mom"),
                 ),
+                AssistantReply("Which note?", listOf("Call mom", "Call mom about tickets")),
+                AssistantReply("Delete tickets note?", listOf("Delete", "Keep")),
+                ToolCallRequest("delete_note", mapOf("noteId" to "note-2")),
+                AssistantReply("Deleted tickets note"),
             )
         val service = AssistantChatService(
             chatRepository = chatRepository,
@@ -150,15 +143,15 @@ class Task12RoomIntegrationTest {
 
         val chat = service.listChats().items.single()
         val firstTurn = service.sendMessage(chat.id, "Delete the call mom note")
-        assertEquals(MessageKind.CHOICE_REQUEST, firstTurn.assistantMessage.kind)
+        assertEquals(listOf("Call mom", "Call mom about tickets"), firstTurn.assistantMessage.suggestedReplies)
 
-        val secondTurn = service.sendMessage(chat.id, "note-2")
-        assertEquals(MessageKind.CONFIRMATION, secondTurn.assistantMessage.kind)
+        val secondTurn = service.sendMessage(chat.id, "Call mom about tickets")
+        assertEquals(listOf("Delete", "Keep"), secondTurn.assistantMessage.suggestedReplies)
         assertEquals(2, noteRepository.list().size)
 
-        val thirdTurn = service.sendMessage(chat.id, "yes")
-        assertEquals(MessageKind.SYSTEM_EVENT, thirdTurn.assistantMessage.kind)
-        assertTrue(thirdTurn.assistantMessage.text.contains("delete_note removed note note-2"))
+        val thirdTurn = service.sendMessage(chat.id, "Delete")
+        assertEquals(MessageKind.PLAIN_TEXT, thirdTurn.assistantMessage.kind)
+        assertEquals("Deleted tickets note", thirdTurn.assistantMessage.text)
         assertEquals(listOf("note-1"), noteRepository.list().map { it.id })
     }
 
@@ -215,40 +208,6 @@ class Task12RoomIntegrationTest {
         assertTrue(turn.assistantMessage.text.contains("nut allergy"))
         assertFalse(turn.assistantMessage.text.contains("I found a note"))
         assertEquals(2, turn.chat.messages.size)
-    }
-
-    @Test
-    fun persistedPendingUpdateRejectsAChangedNoteAfterDatabaseReopen() {
-        val now = Instant.parse("2026-12-26T10:00:00Z")
-        noteRepository.save(Note.createUserNote("fact", "Lives in Madrid", listOf("home"), null, now))
-        val clock = FixedClock(now.plusSeconds(60))
-        val ids = SequenceIdGenerator()
-        val gateway = QueueGateway(
-            AssistantReply("City update"),
-            ToolCallRequest("update_note", mapOf("noteId" to "fact", "text" to "Lives in Rome", "confirmationRequired" to "true")),
-        )
-        fun service() = AssistantChatService(
-            chatRepository, settingsRepository, gateway, AssistantToolBus(noteRepository, clock, ids),
-            clock, ids, application.LlmChatTitleGenerator(gateway),
-        )
-        val initial = service()
-        val chatId = initial.createChat().id
-        assertEquals(MessageKind.CONFIRMATION, initial.sendMessage(chatId, "Maybe change city").assistantMessage.kind)
-        database.close()
-        database = MarkDatabase.createAtPath(context, databasePath)
-        chatRepository = RoomBackedChatRepository(database.chatDao())
-        noteRepository = RoomBackedNoteRepository(database.noteDao())
-        settingsRepository = RoomBackedSettingsRepository(database.settingsDao())
-        val changed = noteRepository.list().single()
-        changed.edit("Lives in Paris", listOf("home", "updated"), null, now.plusSeconds(30))
-        noteRepository.save(changed)
-
-        val turn = service().sendMessage(chatId, "yes")
-
-        assertTrue(turn.assistantMessage.text.contains("No pending action was executed"))
-        assertNull(chatRepository.list().single().pendingInteraction)
-        assertEquals("Lives in Paris", noteRepository.list().single().text)
-        assertEquals(listOf("home", "updated"), noteRepository.list().single().tags)
     }
 
     @Test

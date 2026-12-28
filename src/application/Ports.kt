@@ -102,7 +102,7 @@ data class LlmToolArgument(
 
 sealed interface LlmOutcome
 
-data class AssistantReply(val text: String) : LlmOutcome
+data class AssistantReply(val text: String, val suggestedReplies: List<String> = emptyList()) : LlmOutcome
 
 data class LlmError(val message: String) : LlmOutcome
 

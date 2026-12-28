@@ -2,6 +2,7 @@ package tests.unit.presentation
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -51,6 +52,69 @@ import java.time.Instant
 class ChatPresentationTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun suggestedRepliesAreButtonsInsideAssistantMessageAndSendTheirText() {
+        var selected = ""
+        composeRule.setContent {
+            MaterialTheme {
+                ChatSurface(
+                    uiState = ChatUiState(transcript = listOf(
+                        ChatTranscriptEntryUi("question", SpeakerRole.ASSISTANT, MessageKind.PLAIN_TEXT,
+                            "Удалить заметку?", listOf("Удалить", "Оставить")),
+                    )),
+                    strings = Strings(AppLocale.ENGLISH), onComposerTextChange = {}, onSendMessage = {},
+                    onSuggestedReply = { id, reply -> selected = "$id:$reply" },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("suggested-reply-question-0").assertIsDisplayed().performClick()
+        assertEquals("question:Удалить", selected)
+        composeRule.onNodeWithTag("chat-composer-input").assertIsDisplayed()
+    }
+
+    @Test
+    fun historicalAndSendingReplyButtonsAreDisabled() {
+        composeRule.setContent {
+            MaterialTheme {
+                ChatSurface(
+                    uiState = ChatUiState(isSending = true, transcript = listOf(
+                        ChatTranscriptEntryUi("old", SpeakerRole.ASSISTANT, MessageKind.PLAIN_TEXT, "Old?", listOf("Old answer")),
+                        ChatTranscriptEntryUi("latest", SpeakerRole.ASSISTANT, MessageKind.PLAIN_TEXT, "New?", listOf("New answer")),
+                    )),
+                    strings = Strings(AppLocale.ENGLISH), onComposerTextChange = {}, onSendMessage = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("suggested-reply-old-0").assertIsNotEnabled()
+        composeRule.onNodeWithTag("suggested-reply-latest-0").assertIsNotEnabled()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun replyButtonUsesTheNormalSendPathAndIgnoresDoubleClicksOrUnknownOptions() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        kotlinx.coroutines.Dispatchers.setMain(dispatcher)
+        try {
+            val container = buildContainer(SequenceClock())
+            val chat = container.assistantChatService.createChat()
+            chat.addMessage(domain.Message.assistantPlainText("question", "Save?", Instant.EPOCH, listOf("Save", "Skip")))
+            // The in-memory repository retains this Chat instance.
+            val viewModel = ChatViewModel(container, dispatcher)
+            viewModel.selectChat(chat.id)
+            viewModel.updateComposer("A different draft")
+            viewModel.sendSuggestedReply("question", "Unknown")
+            assertFalse(viewModel.uiState.value.isSending)
+            viewModel.sendSuggestedReply("question", "Save")
+            assertTrue(viewModel.uiState.value.isSending)
+            viewModel.sendSuggestedReply("question", "Save")
+            advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.transcript.count { it.role == SpeakerRole.USER && it.text == "Save" })
+            assertEquals("stub", viewModel.uiState.value.transcript.last().text)
+            viewModel.sendSuggestedReply("question", "Skip")
+            assertFalse(viewModel.uiState.value.isSending)
+        } finally { kotlinx.coroutines.Dispatchers.resetMain() }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
@@ -117,7 +181,7 @@ class ChatPresentationTest {
                             ChatTranscriptEntryUi(
                                 id = "assistant-1",
                                 role = SpeakerRole.ASSISTANT,
-                                kind = MessageKind.CONFIRMATION,
+                                kind = MessageKind.PLAIN_TEXT,
                                 text = "Please confirm",
                             ),
                             ChatTranscriptEntryUi(
@@ -138,7 +202,7 @@ class ChatPresentationTest {
         }
 
         composeRule.onNodeWithTag("message-user-user-1").assertIsDisplayed()
-        composeRule.onNodeWithTag("message-kind-confirmation-assistant-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("message-kind-plain_text-assistant-1").assertIsDisplayed()
         composeRule.onNodeWithTag("message-system-system-1").assertIsDisplayed()
         composeRule.onNodeWithText("Please confirm").assertIsDisplayed()
         composeRule.onNodeWithTag("chat-send-button").assertIsNotEnabled()

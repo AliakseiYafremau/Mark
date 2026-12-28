@@ -116,7 +116,6 @@ class MemoryRecallTest {
         }
         val turn = service.sendMessage(service.createChat().id, "Я переехал в Мадрид, обнови мой город")
         assertEquals(MessageKind.PLAIN_TEXT, turn.assistantMessage.kind)
-        assertNull(turn.chat.pendingInteraction)
         assertEquals(2, notes.list().size)
         val updated = storedNotes.getValue("home")
         assertEquals("Живёт в Мадриде; предпочитает тихий район", updated.text)
@@ -183,7 +182,6 @@ class MemoryRecallTest {
     fun invalidMutationArgumentsAreReportedWithoutSavingAnything() {
         listOf(
             call("create_note", "text" to " "),
-            call("create_note", "text" to "Fact", "confirmationRequired" to "maybe"),
             call("create_reminder", "text" to "Fact", "reminderTime" to "tomorrow"),
             call("update_note", "noteId" to "missing", "text" to "Fact", "expectedUpdatedAt" to "yesterday"),
             call("delete_note", "query" to "missing"),
@@ -193,70 +191,67 @@ class MemoryRecallTest {
     }
 
     @Test
-    fun pendingUpdateCannotOverwriteChangesMadeWhileWaitingForConfirmation() {
-        add("fact", "Lives in Madrid", listOf("home"))
-        val service = service { call("update_note", "noteId" to "fact", "text" to "Lives in Rome", "confirmationRequired" to "true") }
-        val chatId = service.createChat().id
-        service.sendMessage(chatId, "Maybe change my city to Rome")
-        // Even a same-timestamp edit must invalidate the captured contents.
-        storedNotes.getValue("fact").edit("Lives in Paris", listOf("home", "new"), null, now.minusSeconds(60))
-        val turn = service.sendMessage(chatId, "yes")
-        assertTrue(turn.assistantMessage.text.contains("No pending action was executed"))
-        assertNull(turn.chat.pendingInteraction)
-        assertEquals("Lives in Paris", notes.list().single().text)
-        assertEquals(listOf("home", "new"), notes.list().single().tags)
+    fun questionsOfferRepliesWithoutBlockingUnrelatedMessages() {
+        val service = service { request ->
+            if (request.latestUserMessage == "Maybe change city")
+                AssistantReply("Which city?", listOf("Rome", "Paris"))
+            else AssistantReply("We can discuss something else: ${request.latestUserMessage}")
+        }
+        val id = service.createChat().id
+        val question = service.sendMessage(id, "Maybe change city")
+        assertEquals(listOf("Rome", "Paris"), question.assistantMessage.suggestedReplies)
+        val answer = service.sendMessage(id, "Tell me about Kotlin")
+        assertTrue(answer.assistantMessage.text.contains("Kotlin"))
+        assertTrue(answer.assistantMessage.suggestedReplies.isEmpty())
     }
 
     @Test
-    fun pendingDeleteOfARemovedNoteDoesNotDeleteAnythingElseOrCrash() {
+    fun suggestedConfirmationUsesConversationAndFreshRecallInsteadOfStoredAction() {
         add("fact", "Lives in Madrid", listOf("home"))
-        add("other", "Likes tea")
-        val service = service { call("delete_note", "noteId" to "fact") }
-        val chatId = service.createChat().id
-        service.sendMessage(chatId, "Forget where I live")
-        notes.delete("fact")
-        val turn = service.sendMessage(chatId, "yes")
-        assertTrue(turn.assistantMessage.text.contains("No pending action was executed"))
-        assertNull(turn.chat.pendingInteraction)
-        assertEquals("other", notes.list().single().id)
+        val service = service { request ->
+            when {
+                request.latestUserMessage == "Maybe change city" -> AssistantReply("Change city to Rome?", listOf("Yes", "No"))
+                request.toolResults.isEmpty() -> call("recall_notes", "query" to "Lives")
+                request.toolResults.size == 1 -> {
+                    assertTrue(request.toolResults.single().summary.contains("Paris"))
+                    call("update_note", "noteId" to "fact", "text" to "Lives in Rome")
+                }
+                else -> AssistantReply("Updated")
+            }
+        }
+        val id = service.createChat().id
+        service.sendMessage(id, "Maybe change city")
+        assertEquals("Lives in Madrid", notes.list().single().text)
+        storedNotes.getValue("fact").edit("Lives in Paris", listOf("home"), null, now)
+        service.sendMessage(id, "Yes")
+        assertEquals("Lives in Rome", notes.list().single().text)
     }
 
     @Test
-    fun staleChoiceCannotOverwriteTheSelectedNote() {
+    fun ambiguousLegacyMutationFailsWithoutPickingANote() {
         add("a", "Prefers tea")
         add("b", "Prefers coffee")
-        val service = service { call("update_note", "query" to "Prefers", "text" to "Prefers water") }
-        val chatId = service.createChat().id
-        assertEquals(MessageKind.CHOICE_REQUEST, service.sendMessage(chatId, "Change one preference").assistantMessage.kind)
-        storedNotes.getValue("a").edit("Prefers juice", emptyList(), null, now)
-        val turn = service.sendMessage(chatId, "1")
-        assertTrue(turn.assistantMessage.text.contains("No pending action was executed"))
-        assertEquals("Prefers juice", storedNotes.getValue("a").text)
-        assertEquals("Prefers coffee", storedNotes.getValue("b").text)
-    }
-
-    @Test
-    fun ambiguousLegacyUpdateAsksInsteadOfPickingTopRecallCandidate() {
-        add("a", "Prefers tea", listOf("food"))
-        add("b", "Prefers coffee", listOf("food"))
-        val result = tools.execute(call("update_note", "query" to "Prefers", "text" to "Prefers water"))
-        assertTrue(result is ToolExecutionChoiceRequired)
+        assertTrue(tools.execute(call("update_note", "query" to "Prefers", "text" to "Prefers water")) is ToolExecutionFailed)
+        assertTrue(tools.execute(call("delete_note", "query" to "Prefers")) is ToolExecutionFailed)
         assertEquals(listOf("Prefers tea", "Prefers coffee"), notes.list().map { it.text })
     }
 
     @Test
-    fun irreversibleDeleteStillRequiresConfirmationAndRefusalKeepsTheNote() {
-        add("fact", "Lives in Madrid", listOf("home"))
-        val service = service { call("delete_note", "noteId" to "fact") }
-        val chatId = service.createChat().id
-        val pending = service.sendMessage(chatId, "Forget where I live")
-        assertEquals(MessageKind.CONFIRMATION, pending.assistantMessage.kind)
+    fun assistantCanAskForDeletionAndAcceptAFreeformRefusal() {
+        add("fact", "Lives in Madrid")
+        val service = service { request ->
+            when {
+                request.latestUserMessage == "Forget city" -> AssistantReply("Delete city note?", listOf("Delete", "Keep"))
+                request.latestUserMessage == "Delete" && request.toolResults.isEmpty() -> call("delete_note", "noteId" to "fact")
+                else -> AssistantReply("Understood")
+            }
+        }
+        val id = service.createChat().id
+        service.sendMessage(id, "Forget city")
+        service.sendMessage(id, "Actually keep it and tell me a joke")
         assertEquals(1, notes.list().size)
-        val refused = service.sendMessage(chatId, "no")
-        assertNull(refused.chat.pendingInteraction)
-        assertEquals(1, notes.list().size)
-        service.sendMessage(chatId, "Forget where I live")
-        service.sendMessage(chatId, "yes")
+        service.sendMessage(id, "Forget city")
+        service.sendMessage(id, "Delete")
         assertTrue(notes.list().isEmpty())
     }
 

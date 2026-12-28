@@ -61,6 +61,7 @@ data class ChatTranscriptEntryUi(
     val role: SpeakerRole,
     val kind: MessageKind,
     val text: String,
+    val suggestedReplies: List<String> = emptyList(),
 )
 
 data class ChatUiState(
@@ -129,10 +130,18 @@ class ChatViewModel(
         }
     }
 
-    fun sendMessage() {
+    fun sendSuggestedReply(messageId: String, reply: String) {
+        val state = _uiState.value
+        if (state.isSending || state.transcript.lastOrNull()?.id != messageId) return
+        val message = state.transcript.last()
+        if (message.role != SpeakerRole.ASSISTANT || reply !in message.suggestedReplies) return
+        sendMessage(reply)
+    }
+
+    fun sendMessage(textOverride: String? = null) {
         val currentState = _uiState.value
         val chatId = currentState.selectedChatId ?: return
-        val text = currentState.composerText.trim()
+        val text = (textOverride ?: currentState.composerText).trim()
         if (text.isBlank() || currentState.isSending) return
         _uiState.value = currentState.copy(isSending = true)
         viewModelScope.launch(dispatcher) {
@@ -182,6 +191,7 @@ fun ChatSurface(
     onComposerTextChange: (String) -> Unit,
     onSendMessage: () -> Unit,
     modifier: Modifier = Modifier,
+    onSuggestedReply: (String, String) -> Unit = { _, _ -> },
 ) {
     Column(
         modifier = modifier
@@ -207,7 +217,9 @@ fun ChatSurface(
                 verticalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
             ) {
                 items(uiState.transcript, key = { entry -> entry.id }) { entry ->
-                    ChatMessageBubble(entry = entry, strings = strings)
+                    ChatMessageBubble(entry = entry, strings = strings,
+                        repliesEnabled = !uiState.isSending && entry.id == uiState.transcript.lastOrNull()?.id,
+                        onSuggestedReply = { onSuggestedReply(entry.id, it) })
                 }
             }
         }
@@ -284,14 +296,13 @@ fun ReminderChatIcon(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ChatMessageBubble(entry: ChatTranscriptEntryUi, strings: Strings) {
+private fun ChatMessageBubble(
+    entry: ChatTranscriptEntryUi, strings: Strings,
+    repliesEnabled: Boolean, onSuggestedReply: (String) -> Unit,
+) {
     val bubbleColor = when (entry.role) {
         SpeakerRole.USER -> MaterialTheme.colorScheme.primaryContainer
-        SpeakerRole.ASSISTANT -> when (entry.kind) {
-            MessageKind.CONFIRMATION -> MaterialTheme.colorScheme.tertiaryContainer
-            MessageKind.CHOICE_REQUEST -> MaterialTheme.colorScheme.secondaryContainer
-            MessageKind.PLAIN_TEXT, MessageKind.SYSTEM_EVENT -> MaterialTheme.colorScheme.surfaceVariant
-        }
+        SpeakerRole.ASSISTANT -> MaterialTheme.colorScheme.surfaceVariant
         SpeakerRole.SYSTEM -> MaterialTheme.colorScheme.surfaceVariant
     }
     val alignment = when (entry.role) {
@@ -301,8 +312,6 @@ private fun ChatMessageBubble(entry: ChatTranscriptEntryUi, strings: Strings) {
     }
     val kindLabel = when (entry.kind) {
         MessageKind.PLAIN_TEXT -> null
-        MessageKind.CONFIRMATION -> strings.text("chat.confirmation")
-        MessageKind.CHOICE_REQUEST -> strings.text("chat.choice")
         MessageKind.SYSTEM_EVENT -> strings.text("chat.system")
     }
 
@@ -333,6 +342,15 @@ private fun ChatMessageBubble(entry: ChatTranscriptEntryUi, strings: Strings) {
                 SelectionContainer {
                     Text(text = entry.text)
                 }
+                if (entry.role == SpeakerRole.ASSISTANT) {
+                    entry.suggestedReplies.forEachIndexed { index, reply ->
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { onSuggestedReply(reply) },
+                            enabled = repliesEnabled,
+                            modifier = Modifier.fillMaxWidth().testTag("suggested-reply-${entry.id}-$index"),
+                        ) { Text(reply) }
+                    }
+                }
             }
         }
     }
@@ -344,6 +362,7 @@ private fun Message.toUi(): ChatTranscriptEntryUi {
         role = role,
         kind = kind,
         text = text,
+        suggestedReplies = suggestedReplies,
     )
 }
 

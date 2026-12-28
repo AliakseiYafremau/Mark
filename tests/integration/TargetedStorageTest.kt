@@ -250,7 +250,7 @@ class TargetedStorageTest {
         context.deleteDatabase(oldName)
         val oldChat = chat("old", now, true).apply {
             addMessage(Message.assistantPlainText("message", "Already delivered", now))
-            awaitConfirmation(DeleteNoteAction("due"), "Delete?")
+
         }
         val oldNote = note("due", now)
         val done = note("done", now).apply { markReminderDone(now) }
@@ -272,7 +272,7 @@ class TargetedStorageTest {
             val chatRepo = RoomBackedChatRepository(migrated.chatDao())
             val noteRepo = RoomBackedNoteRepository(migrated.noteDao())
             assertEquals(ChatSummary.from(oldChat), chatRepo.listPage(1).items.single())
-            assertTrue(chatRepo.get("old")!!.pendingInteraction is PendingConfirmation)
+            assertEquals("Already delivered", chatRepo.get("old")!!.messages.single().text)
             assertEquals(listOf("due"), noteRepo.dueReminders(now, 10).map { it.id })
             assertEquals(ReminderState.DONE, noteRepo.get("done")!!.reminderState)
             assertEquals(AppLocale.SPANISH, RoomBackedSettingsRepository(migrated.settingsDao()).load().locale)

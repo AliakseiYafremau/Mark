@@ -152,8 +152,10 @@ class GroqLlmGateway(
             buildMap {
                 put("model", jsonString(model))
                 put("messages", jsonArray(messageJson))
-                if (request.availableTools.isNotEmpty()) {
-                    put("tools", jsonArray(request.availableTools.map(::toolSpecificationJson)))
+                val tools = request.availableTools.map(::toolSpecificationJson).toMutableList()
+                if (request.purpose != application.LlmRequestPurpose.CHAT_TITLE) tools += suggestedReplyToolJson()
+                if (tools.isNotEmpty()) {
+                    put("tools", jsonArray(tools))
                     put("tool_choice", jsonString("auto"))
                     put("parallel_tool_calls", "false")
                 }
@@ -175,7 +177,10 @@ class GroqLlmGateway(
             SpeakerRole.ASSISTANT -> jsonObject(
                 mapOf(
                     "role" to jsonString("assistant"),
-                    "content" to jsonString(message.text),
+                    "content" to jsonString(if (message.suggestedReplies.isEmpty()) message.text else jsonObject(mapOf(
+                        "text" to jsonString(message.text),
+                        "suggestedReplies" to jsonArray(message.suggestedReplies.map(::jsonString)),
+                    ))),
                 ),
             )
             SpeakerRole.SYSTEM -> when (message.kind) {
@@ -261,6 +266,10 @@ class GroqLlmGateway(
         )
     }
 
+    private fun suggestedReplyToolJson(): String = """
+        {"type":"function","function":{"name":"respond_with_options","description":"Send a final assistant message with optional suggested user replies. Each reply is a plain user message, not an action. Use for questions, choices and confirmations; the user can also type anything else.","parameters":{"type":"object","properties":{"text":{"type":"string","description":"Message shown to the user, in their language. Include enough context to identify any proposed action."},"replies":{"type":"array","items":{"type":"string","minLength":1,"maxLength":200},"minItems":1,"maxItems":6,"description":"Distinct short suggested user replies, in the user's language."}},"required":["text","replies"]}}}
+    """.trimIndent()
+
     private fun parseResponse(responseBody: String): LlmOutcome {
         val root = JsonParser(responseBody).parseObject()
         val choices = root.array("choices")
@@ -281,6 +290,17 @@ class GroqLlmGateway(
             val toolCall = toolCalls.single().asObject()
             val function = toolCall.objectValue("function")
             val arguments = function.string("arguments")
+            if (function.string("name") == "respond_with_options") {
+                val reply = JsonParser(arguments).parseObject()
+                val text = reply.string("text").trim()
+                require(text.isNotBlank()) { "Suggested reply message must not be blank." }
+                val replies = reply.array("replies").map { it.asString("replies").trim() }
+                require(replies.size in 1..6 && replies.all { it.isNotBlank() && it.length <= 200 }) {
+                    "Expected 1..6 suggested replies of 1..200 characters."
+                }
+                require(replies.distinct().size == replies.size) { "Suggested replies must be distinct." }
+                return AssistantReply(text, replies)
+            }
             logger.info(event = "llm.groq.response.tool_call", metadata = mapOf("tool_name" to function.string("name")))
             return ToolCallRequest(
                 toolName = function.string("name"),

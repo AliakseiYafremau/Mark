@@ -34,6 +34,16 @@ class ReminderDeliveryTest {
     }
 
     @Test
+    fun reminderMessagesCarryAssistantSuggestedReplies() {
+        val f = Fixture()
+        every { f.gateway.respond(any()) } returns AssistantReply("Ready to call?", listOf("Ready", "Later"))
+        val chat = slot<Chat>()
+        every { f.delivery.completeDelivery(any(), any(), capture(chat), any()) } returns true
+        f.service.deliverDueReminders()
+        assertEquals(listOf("Ready", "Later"), chat.captured.messages.single().suggestedReplies)
+    }
+
+    @Test
     fun failedDeliveryRemainsActiveAndCanBeDeliveredOnLaterAttempt() {
         listOf<LlmOutcome?>(LlmError("offline"), ToolCallRequest("search_notes", emptyMap()), AssistantReply(" "), null).forEach { failure ->
             val f = Fixture()

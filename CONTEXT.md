@@ -21,8 +21,12 @@ The reason a Chat was started. A Chat Origin is either a user-started conversati
 _Avoid_: Trigger, source, type
 
 **Message**:
-A single entry in a Chat history. A Message has a speaker role and a message kind that tells whether it is plain text, a confirmation step, or a system event shown in the conversation.
+A single entry in a Chat history. A Message has a speaker role and a message kind that distinguishes plain text from a system event. An Assistant Message can include optional Suggested Replies.
 _Avoid_: Event, payload, record
+
+**Suggested Reply**:
+A short answer proposed by the Assistant and shown as a button inside its Message. Selecting it sends ordinary user text. The user can instead type any other response. Confirmations and choices use the same conversation flow without storing an executable pending action.
+_Avoid_: Pending Action, confirmation state
 
 **Note**:
 A basic memory object stored in the note collection and visible across chats. A Note may be plain reference material or may carry a Reminder Time.

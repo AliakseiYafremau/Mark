@@ -182,7 +182,8 @@ fun MarkApp(
                         uiState = uiState,
                         chatUiState = chatUiState,
                         onComposerTextChange = chatViewModel::updateComposer,
-                        onSendMessage = chatViewModel::sendMessage,
+                        onSendMessage = { chatViewModel.sendMessage() },
+                        onSuggestedReply = chatViewModel::sendSuggestedReply,
                         onOpenDrawer = {
                             scope.launch { shellViewModel.openDrawer() }
                         },
@@ -229,6 +230,7 @@ private fun ShellScaffold(
     strings: Strings,
     onComposerTextChange: (String) -> Unit,
     onSendMessage: () -> Unit,
+    onSuggestedReply: (String, String) -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenNotes: () -> Unit,
     onReturnToChat: () -> Unit,
@@ -309,6 +311,7 @@ private fun ShellScaffold(
                         strings = strings,
                         onComposerTextChange = onComposerTextChange,
                         onSendMessage = onSendMessage,
+                        onSuggestedReply = onSuggestedReply,
                     )
                     MainSurface.NOTES -> NotesSurface(
                         uiState = notesUiState,

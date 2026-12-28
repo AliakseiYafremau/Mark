@@ -23,6 +23,51 @@ import java.time.Instant
 
 class GroqLlmGatewayTest {
     @Test
+    fun suggestedReplyToolBecomesAnAssistantMessageAndPreservesOptionsInHistory() {
+        val response = """{"choices":[{"message":{"tool_calls":[{"id":"reply-1","function":{"name":"respond_with_options","arguments":"{\"text\":\"Удалить заметку?\",\"replies\":[\"Удалить\",\"Оставить\"]}"}}]}}]}"""
+        val transport = RecordingTransport(response)
+        val gateway = GroqLlmGateway(transport)
+        val reply = gateway.respond(request("custom/model")) as AssistantReply
+        assertEquals("Удалить заметку?", reply.text)
+        assertEquals(listOf("Удалить", "Оставить"), reply.suggestedReplies)
+        val chat = request("custom/model").conversation
+        chat.addMessage(Message.assistantPlainText("question", reply.text, Instant.EPOCH, reply.suggestedReplies))
+        gateway.respond(request("custom/model").copy(conversation = chat, availableTools = emptyList(), remainingToolCalls = 0))
+        assertTrue(transport.requestBody.contains("suggestedReplies"))
+        assertTrue(transport.requestBody.contains("Удалить"))
+        assertTrue(transport.requestBody.contains("respond_with_options"))
+    }
+
+    @Test
+    fun malformedSuggestedRepliesReturnErrors() {
+        val invalid = listOf(
+            """{"text":"Question","replies":[]}""",
+            """{"text":"Question","replies":[" "]}""",
+            """{"text":"Question","replies":["Yes","Yes"]}""",
+            """{"text":"Question","replies":[1]}""",
+            """{"text":"Question","replies":"Yes"}""",
+            """{"text":" ","replies":["Yes"]}""",
+            """{"text":"Question","replies":["a","b","c","d","e","f","g"]}""",
+            """{"text":"Question","replies":["${"x".repeat(201)}"]}""",
+        )
+        invalid.forEach { arguments ->
+            val escaped = arguments.replace("\\", "\\\\").replace("\"", "\\\"")
+            val response = """{"choices":[{"message":{"tool_calls":[{"id":"reply","function":{"name":"respond_with_options","arguments":"$escaped"}}]}}]}"""
+            assertTrue(arguments, GroqLlmGateway(RecordingTransport(response)).respond(request("custom/model")) is LlmError)
+        }
+    }
+
+    @Test
+    fun titleGenerationDoesNotAdvertiseSuggestedRepliesButRemindersDo() {
+        val transport = RecordingTransport("""{"choices":[{"message":{"content":"ok"}}]}""")
+        val gateway = GroqLlmGateway(transport)
+        gateway.respond(request("custom/model").copy(purpose = application.LlmRequestPurpose.CHAT_TITLE, availableTools = emptyList()))
+        assertFalse(transport.requestBody.contains("respond_with_options"))
+        gateway.respond(request("custom/model").copy(purpose = application.LlmRequestPurpose.REMINDER, availableTools = emptyList()))
+        assertTrue(transport.requestBody.contains("respond_with_options"))
+    }
+
+    @Test
     fun groqGatewayOmitsNullAssistantContentWhenReplayingToolCalls() {
         val transport = RecordingTransport(
             responseBody =
@@ -211,8 +256,8 @@ class GroqLlmGatewayTest {
         assertTrue(transport.requestBody.contains("newtag"))
         assertFalse(transport.requestBody.contains("long term"))
         assertTrue(transport.requestBody.contains("Tool budget exhausted"))
-        assertFalse(transport.requestBody.contains("\"tool_choice\""))
-        assertFalse(transport.requestBody.contains("\"tools\":"))
+        assertTrue(transport.requestBody.contains("respond_with_options"))
+        assertTrue(transport.requestBody.contains("\"tools\":"))
     }
 
     @Test

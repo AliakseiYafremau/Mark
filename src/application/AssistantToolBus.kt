@@ -1,13 +1,7 @@
 package application
 
-import domain.CreateNoteAction
-import domain.CheckedNoteAction
-import domain.DeleteNoteAction
 import domain.Note
 import domain.NoteTags
-import domain.PendingChoiceOption
-import domain.ProposedAction
-import domain.UpdateNoteAction
 import java.time.Instant
 
 class AssistantToolBus(
@@ -45,7 +39,6 @@ class AssistantToolBus(
                 arguments = listOf(
                     LlmToolArgument("text", "Short self-contained fact, including who/when if relevant, written for future recall.", required = true),
                     LlmToolArgument("tags", "Comma-separated reusable tags; prefer suitable current tags. Multiword tags allowed.", required = false),
-                    LlmToolArgument("confirmationRequired", "Whether this save needs user confirmation first.", required = false),
                 ),
             ),
             LlmToolSpecification(
@@ -58,12 +51,11 @@ class AssistantToolBus(
                     LlmToolArgument("tags", "Comma-separated replacement tags. Omit to keep existing tags; empty string clears tags.", required = false),
                     LlmToolArgument("expectedUpdatedAt", "Optional updatedAt from recall; reject if the note changed before this call.", required = false),
                     LlmToolArgument("reminderTime", "Optional reminder timestamp in ISO-8601 format.", required = false),
-                    LlmToolArgument("confirmationRequired", "Whether this update needs user confirmation first.", required = false),
                 ),
             ),
             LlmToolSpecification(
                 name = "delete_note",
-                description = "Request irreversible deletion of one known note by noteId, always with user confirmation. Never delete merely to tidy memory.",
+                description = "Irreversibly delete one known note. First ask the user to confirm using respond_with_options; only call after their agreement in the conversation. Never delete merely to tidy memory.",
                 arguments = listOf(
                     LlmToolArgument("noteId", "Exact id from recall. Provide noteId or legacy query, not both.", required = false),
                     LlmToolArgument("query", "Legacy exact substring to find the target note.", required = false),
@@ -105,8 +97,7 @@ class AssistantToolBus(
             ToolExecutionFailed(error.message ?: "Note not found.")
         } catch (error: java.time.DateTimeException) {
             ToolExecutionFailed("Invalid timestamp; use ISO-8601 with a UTC offset.")
-        } catch (error: StaleNoteActionException) {
-            ToolExecutionFailed("Note changed since selection. Read it again before changing it.")
+
         }
     }
 
@@ -120,7 +111,6 @@ class AssistantToolBus(
         "create_note" -> createNote(
             text = requiredArgument(call.arguments, "text"),
             tags = parseTags(call.arguments["tags"]),
-            confirmationRequired = parseBoolean(call.arguments["confirmationRequired"]),
         )
         "update_note" -> updateNote(
             query = targetQuery(call.arguments),
@@ -129,7 +119,6 @@ class AssistantToolBus(
             tags = call.arguments["tags"]?.let(::parseTags),
             expectedUpdatedAt = parseInstant(call.arguments["expectedUpdatedAt"]),
             reminderTime = parseInstant(call.arguments["reminderTime"]),
-            confirmationRequired = parseBoolean(call.arguments["confirmationRequired"]),
         )
         "delete_note" -> deleteNote(targetQuery(call.arguments), call.arguments["noteId"])
         "create_reminder" -> createReminder(
@@ -139,33 +128,6 @@ class AssistantToolBus(
         )
         "close_reminder" -> closeReminder(requiredArgument(call.arguments, "noteId"))
         else -> throw IllegalArgumentException("Unsupported assistant tool: ${call.toolName}")
-    }
-
-    fun execute(action: ProposedAction): ToolResult {
-        logger.info(
-            event = "tool.action.executed",
-            metadata = mapOf("action_type" to action::class.simpleName.orEmpty()),
-        )
-        return when (action) {
-            is CheckedNoteAction -> {
-                val note = loadNote(action.noteId)
-                if (note.text != action.expectedText || note.tags != action.expectedTags ||
-                    note.reminderTime != action.expectedReminderTime || note.reminderState != action.expectedReminderState ||
-                    note.updatedAt != action.expectedUpdatedAt
-                ) throw StaleNoteActionException()
-                execute(action.action)
-            }
-            is CreateNoteAction -> saveCreatedNote(action.text, action.tags, action.reminderTime)
-            is UpdateNoteAction -> saveUpdatedNote(action.noteId, action.text, action.tags, action.reminderTime)
-            is DeleteNoteAction -> {
-                loadNote(action.noteId)
-                noteRepository.delete(action.noteId)
-                ToolResult(
-                    toolName = "delete_note",
-                    summary = "delete_note removed note ${action.noteId}.",
-                )
-            }
-        }
     }
 
     private fun searchNotes(call: ToolCallRequest): ToolExecutionOutcome {
@@ -197,20 +159,8 @@ class AssistantToolBus(
         )
     }
 
-    private fun createNote(text: String, tags: List<String>, confirmationRequired: Boolean): ToolExecutionOutcome {
-        val action = CreateNoteAction(text = text, tags = tags, reminderTime = null)
-        if (confirmationRequired) {
-            logger.info(
-                event = "tool.create_note.confirmation_required",
-                metadata = mapOf("tag_count" to tags.size.toString()),
-            )
-            return ToolExecutionConfirmationRequired(
-                action = action,
-                prompt = "Save this note?\n$text",
-            )
-        }
-        return ToolExecutionCompleted(saveCreatedNote(text = text, tags = tags, reminderTime = null))
-    }
+    private fun createNote(text: String, tags: List<String>): ToolExecutionOutcome =
+        ToolExecutionCompleted(saveCreatedNote(text, tags, null))
 
     private fun updateNote(
         query: String,
@@ -219,104 +169,26 @@ class AssistantToolBus(
         tags: List<String>?,
         expectedUpdatedAt: Instant?,
         reminderTime: Instant?,
-        confirmationRequired: Boolean,
     ): ToolExecutionOutcome {
         val matches = targetNotes(query, noteId)
-        require(expectedUpdatedAt == null || matches.all { it.updatedAt == expectedUpdatedAt }) {
+        require(matches.size == 1) {
+            "Expected one note, found ${matches.size}. Use recall_notes and ask the user to choose via respond_with_options before retrying with noteId."
+        }
+        val note = matches.single()
+        require(expectedUpdatedAt == null || note.updatedAt == expectedUpdatedAt) {
             "Note changed since recall. Read it again before updating."
         }
-        if (matches.isEmpty()) {
-            logger.warn(
-                event = "tool.update_note.no_match",
-                metadata = mapOf("query_present" to query.isNotBlank().toString()),
-            )
-            return ToolExecutionFailed("update_note found no notes for \"$query\".")
-        }
-
-        if (matches.size > 1) {
-            logger.info(
-                event = "tool.update_note.choice_required",
-                metadata = mapOf("match_count" to matches.size.toString()),
-            )
-            return ToolExecutionChoiceRequired(
-                prompt = "Which note should I update?",
-                options = matches.map { note ->
-                    PendingChoiceOption(
-                        id = note.id,
-                        label = describeNote(note),
-                        action = checked(note, UpdateNoteAction(
-                            noteId = note.id,
-                            text = text,
-                            tags = tags ?: note.tags,
-                            reminderTime = reminderTime ?: note.reminderTime,
-                        )),
-                        confirmationPrompt = if (confirmationRequired) {
-                            "Update this note?\n${describeNote(note)}\nNew text: $text"
-                        } else {
-                            null
-                        },
-                    )
-                },
-            )
-        }
-
-        val note = matches.single()
-        val action = UpdateNoteAction(
-            noteId = note.id,
-            text = text,
-            tags = tags ?: note.tags,
-            reminderTime = reminderTime ?: note.reminderTime,
-        )
-        if (confirmationRequired) {
-            logger.info(
-                event = "tool.update_note.confirmation_required",
-                metadata = mapOf("note_id" to note.id),
-            )
-            return ToolExecutionConfirmationRequired(
-                action = checked(note, action),
-                prompt = "Update this note?\n${describeNote(note)}\nNew text: $text",
-            )
-        }
-        return ToolExecutionCompleted(execute(action))
+        return ToolExecutionCompleted(saveUpdatedNote(note.id, text, tags ?: note.tags, reminderTime ?: note.reminderTime))
     }
 
     private fun deleteNote(query: String, noteId: String?): ToolExecutionOutcome {
         val matches = targetNotes(query, noteId)
-        if (matches.isEmpty()) {
-            logger.warn(
-                event = "tool.delete_note.no_match",
-                metadata = mapOf("query_present" to query.isNotBlank().toString()),
-            )
-            return ToolExecutionFailed("delete_note found no notes for \"$query\".")
+        require(matches.size == 1) {
+            "Expected one note, found ${matches.size}. Use recall_notes and ask the user to choose via respond_with_options before retrying with noteId."
         }
-
-        if (matches.size > 1) {
-            logger.info(
-                event = "tool.delete_note.choice_required",
-                metadata = mapOf("match_count" to matches.size.toString()),
-            )
-            return ToolExecutionChoiceRequired(
-                prompt = "Which note should I delete?",
-                options = matches.map { note ->
-                    PendingChoiceOption(
-                        id = note.id,
-                        label = describeNote(note),
-                        action = checked(note, DeleteNoteAction(note.id)),
-                        confirmationPrompt = "Delete this note?\n${describeNote(note)}",
-                    )
-                },
-            )
-        }
-
         val note = matches.single()
-        logger.info(
-            event = "tool.delete_note.confirmation_required",
-            metadata = mapOf("note_id" to note.id),
-        )
-        return ToolExecutionConfirmationRequired(
-            action = checked(note, DeleteNoteAction(note.id)),
-            prompt = "Delete this note?\n${describeNote(note)}",
-        )
+        noteRepository.delete(note.id)
+        return ToolExecutionCompleted(ToolResult("delete_note", "delete_note removed note ${note.id}."))
     }
 
     private fun saveCreatedNote(text: String, tags: List<String>, reminderTime: Instant?): ToolResult {
@@ -412,11 +284,6 @@ class AssistantToolBus(
             ?: throw NoSuchElementException("Note $noteId was not found.")
     }
 
-    private fun describeNote(note: Note): String {
-        val tags = if (note.tags.isEmpty()) "" else " [${note.tags.joinToString(", ")}]"
-        return "${note.id}: ${note.text}$tags"
-    }
-
     private fun formatSearchResult(note: Note): String {
         return buildString {
             append("note{id=")
@@ -436,15 +303,6 @@ class AssistantToolBus(
             append(", updatedAt=")
             append(note.updatedAt)
             append("}")
-        }
-    }
-
-    private fun parseBoolean(rawValue: String?): Boolean {
-        if (rawValue == null) return false
-        return when (rawValue.trim().lowercase()) {
-            "true" -> true
-            "false" -> false
-            else -> throw IllegalArgumentException("Boolean arguments must be true or false.")
         }
     }
 
@@ -471,10 +329,6 @@ class AssistantToolBus(
     private fun targetNotes(query: String, noteId: String?): List<Note> =
         if (noteId != null) listOf(loadNote(noteId)) else findMatchingNotes(query.trim().lowercase())
 
-    private fun checked(note: Note, action: ProposedAction): CheckedNoteAction = CheckedNoteAction(
-        action, note.id, note.text, note.tags.toList(), note.reminderTime, note.reminderState, note.updatedAt,
-    )
-
     private fun integerArgument(args: Map<String, String>, name: String, default: Int): Int =
         args[name]?.let { it.toIntOrNull() ?: throw IllegalArgumentException("$name must be an integer.") } ?: default
 
@@ -494,16 +348,4 @@ sealed interface ToolExecutionOutcome
 
 data class ToolExecutionCompleted(val result: ToolResult) : ToolExecutionOutcome
 
-data class ToolExecutionConfirmationRequired(
-    val action: ProposedAction,
-    val prompt: String,
-) : ToolExecutionOutcome
-
-data class ToolExecutionChoiceRequired(
-    val prompt: String,
-    val options: List<PendingChoiceOption>,
-) : ToolExecutionOutcome
-
 data class ToolExecutionFailed(val message: String) : ToolExecutionOutcome
-
-class StaleNoteActionException : IllegalStateException("Note changed since selection.")

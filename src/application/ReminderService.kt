@@ -88,6 +88,7 @@ class ReminderService(
             is AssistantReply -> if (outcome.text.isBlank()) null else Message.assistantPlainText(
                 id = idGenerator.newId(),
                 text = outcome.text,
+                suggestedReplies = outcome.suggestedReplies,
                 createdAt = now,
             )
             is LlmError -> null

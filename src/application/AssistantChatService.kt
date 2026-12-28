@@ -3,11 +3,6 @@ package application
 import domain.AppSettings
 import domain.Chat
 import domain.Message
-import domain.PendingChoice
-import domain.PendingConfirmation
-import domain.PendingInteraction
-import domain.PendingChoiceOption
-import domain.ProposedAction
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -86,7 +81,7 @@ class AssistantChatService(
         existingChat.addMessage(userMessage)
         val settings = settingsRepository.load()
         maybeRenameFromFirstUserMessage(existingChat, userMessage.text, settings, now, shouldGenerateTitle)
-        val assistantMessage = resolveTurn(settings, existingChat, userMessage.text)
+        val assistantMessage = createAssistantMessage(settings, existingChat, userMessage.text)
         existingChat.addMessage(assistantMessage)
 
         chatRepository.save(existingChat)
@@ -114,18 +109,6 @@ class AssistantChatService(
         }
         chat.rename(titleGenerator.generateTitle(userMessage, settings.llmConfiguration, now), now)
         logger.info(event = "chat.rename.completed", metadata = mapOf("chat_id" to chat.id))
-    }
-
-    private fun resolveTurn(settings: AppSettings, conversation: Chat, userMessage: String): Message {
-        val pendingInteraction = conversation.pendingInteraction
-        if (pendingInteraction != null) {
-            logger.debug(
-                event = "chat.pending_interaction.resolved",
-                metadata = mapOf("pending_type" to pendingInteraction::class.simpleName.orEmpty()),
-            )
-            return resolvePendingInteraction(conversation, pendingInteraction, userMessage)
-        }
-        return createAssistantMessage(settings, conversation, userMessage)
     }
 
     private fun createAssistantMessage(settings: AppSettings, conversation: Chat, userMessage: String): Message {
@@ -177,6 +160,7 @@ class AssistantChatService(
                     return Message.assistantPlainText(
                         id = idGenerator.newId(),
                         text = outcome.text,
+                        suggestedReplies = outcome.suggestedReplies,
                         createdAt = clock.now(),
                     )
                 }
@@ -240,33 +224,6 @@ class AssistantChatService(
                                 metadata = mapOf("tool_name" to outcome.toolName),
                             )
                         }
-                        is ToolExecutionConfirmationRequired -> {
-                            logger.info(
-                                event = "chat.tool_call.confirmation_required",
-                                metadata = mapOf("tool_name" to outcome.toolName),
-                            )
-                            conversation.awaitConfirmation(result.action, result.prompt)
-                            return Message.assistantConfirmation(
-                                id = idGenerator.newId(),
-                                text = result.prompt,
-                                createdAt = clock.now(),
-                            )
-                        }
-                        is ToolExecutionChoiceRequired -> {
-                            logger.info(
-                                event = "chat.tool_call.choice_required",
-                                metadata = mapOf(
-                                    "tool_name" to outcome.toolName,
-                                    "option_count" to result.options.size.toString(),
-                                ),
-                            )
-                            conversation.awaitChoice(result.prompt, result.options)
-                            return Message.assistantChoiceRequest(
-                                id = idGenerator.newId(),
-                                text = formatChoicePrompt(result.prompt, result.options),
-                                createdAt = clock.now(),
-                            )
-                        }
                         is ToolExecutionFailed -> {
                             logger.warn(
                                 event = "chat.tool_call.failed",
@@ -296,144 +253,6 @@ class AssistantChatService(
             text = "Assistant reached the tool call limit. Some requested work may be incomplete.",
             createdAt = clock.now(),
         )
-    }
-
-    private fun resolvePendingInteraction(
-        conversation: Chat,
-        pendingInteraction: PendingInteraction,
-        userMessage: String,
-    ): Message {
-        return when (pendingInteraction) {
-            is PendingConfirmation -> resolveConfirmation(conversation, pendingInteraction, userMessage)
-            is PendingChoice -> resolveChoice(conversation, pendingInteraction, userMessage)
-        }
-    }
-
-    private fun resolveConfirmation(
-        conversation: Chat,
-        pendingConfirmation: PendingConfirmation,
-        userMessage: String,
-    ): Message {
-        return when {
-            isAffirmative(userMessage) -> {
-                conversation.clearPendingInteraction()
-                val result = executePendingAction(pendingConfirmation.action) ?: return stalePendingMessage()
-                logger.info(event = "chat.confirmation.accepted")
-                Message.systemEvent(
-                    id = idGenerator.newId(),
-                    text = result.summary,
-                    createdAt = clock.now(),
-                )
-            }
-            isNegative(userMessage) -> {
-                conversation.clearPendingInteraction()
-                logger.info(event = "chat.confirmation.rejected")
-                Message.systemEvent(
-                    id = idGenerator.newId(),
-                    text = "Assistant action canceled.",
-                    createdAt = clock.now(),
-                )
-            }
-            else -> {
-                logger.warn(event = "chat.confirmation.invalid_reply")
-                Message.assistantConfirmation(
-                    id = idGenerator.newId(),
-                    text = "${pendingConfirmation.prompt}\nReply yes or no.",
-                    createdAt = clock.now(),
-                )
-            }
-        }
-    }
-
-    private fun resolveChoice(
-        conversation: Chat,
-        pendingChoice: PendingChoice,
-        userMessage: String,
-    ): Message {
-        val selected = selectChoice(pendingChoice.options, userMessage)
-        if (selected == null) {
-            logger.warn(
-                event = "chat.choice.invalid_reply",
-                metadata = mapOf("option_count" to pendingChoice.options.size.toString()),
-            )
-            return Message.assistantChoiceRequest(
-                id = idGenerator.newId(),
-                text = "${formatChoicePrompt(pendingChoice.prompt, pendingChoice.options)}\nReply with a number or note id.",
-                createdAt = clock.now(),
-            )
-        }
-
-        conversation.clearPendingInteraction()
-        val confirmationPrompt = selected.confirmationPrompt
-        if (confirmationPrompt != null) {
-            logger.info(event = "chat.choice.selected_requires_confirmation", metadata = mapOf("selected_id" to selected.id))
-            conversation.awaitConfirmation(selected.action, confirmationPrompt)
-            return Message.assistantConfirmation(
-                id = idGenerator.newId(),
-                text = confirmationPrompt,
-                createdAt = clock.now(),
-            )
-        }
-
-        val result = executePendingAction(selected.action) ?: return stalePendingMessage()
-        logger.info(event = "chat.choice.selected_completed", metadata = mapOf("selected_id" to selected.id))
-        return Message.systemEvent(
-            id = idGenerator.newId(),
-            text = result.summary,
-            createdAt = clock.now(),
-        )
-    }
-
-    private fun formatChoicePrompt(prompt: String, options: List<PendingChoiceOption>): String {
-        return buildString {
-            append(prompt)
-            options.forEachIndexed { index, option ->
-                append("\n")
-                append(index + 1)
-                append(". ")
-                append(option.label)
-            }
-        }
-    }
-
-    private fun executePendingAction(action: ProposedAction): ToolResult? = try {
-        toolBus.execute(action)
-    } catch (error: StaleNoteActionException) {
-        null
-    } catch (error: NoSuchElementException) {
-        null
-    }
-
-    private fun stalePendingMessage(): Message {
-        logger.warn("chat.pending_interaction.stale")
-        return Message.systemEvent(
-            id = idGenerator.newId(),
-            text = "The note changed or was removed while waiting. No pending action was executed. Please ask again using the current note.",
-            createdAt = clock.now(),
-        )
-    }
-
-    private fun selectChoice(options: List<PendingChoiceOption>, userMessage: String): PendingChoiceOption? {
-        val normalized = userMessage.trim()
-        if (normalized.isBlank()) {
-            return null
-        }
-
-        normalized.toIntOrNull()?.let { choiceNumber ->
-            return options.getOrNull(choiceNumber - 1)
-        }
-
-        return options.firstOrNull { option ->
-            option.id.equals(normalized, ignoreCase = true)
-        }
-    }
-
-    private fun isAffirmative(userMessage: String): Boolean {
-        return userMessage.trim().lowercase() in setOf("y", "yes", "ok", "okay", "confirm")
-    }
-
-    private fun isNegative(userMessage: String): Boolean {
-        return userMessage.trim().lowercase() in setOf("n", "no", "cancel", "stop")
     }
 
     private fun nextChatTitle(existingTitles: Set<String>, baseTitle: String): String {
