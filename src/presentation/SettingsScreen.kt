@@ -1,5 +1,8 @@
 package presentation
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import app.AppContainer
@@ -232,19 +234,10 @@ fun SettingsDialog(
         },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             ) {
-                if (android.os.Build.VERSION.SDK_INT >= 31) {
-                    TextButton(onClick = {
-                        context.startActivity(android.content.Intent(
-                            android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                            android.net.Uri.parse("package:${context.packageName}"),
-                        ))
-                    }) {
-                        Text(strings.text("reminders.permission.open"))
-                    }
-                }
+                Text(strings.text("settings.appearance"), style = MaterialTheme.typography.titleMedium)
                 SelectionField(
                     label = strings.text("settings.theme"),
                     value = themeLabel(uiState.theme, strings),
@@ -266,6 +259,7 @@ fun SettingsDialog(
                     onSelected = { id -> onLocaleSelected(AppLocale.valueOf(id)) },
                     tag = "settings-locale-selector",
                 )
+                Text(strings.text("settings.assistant"), style = MaterialTheme.typography.titleMedium)
                 SelectionField(
                     label = strings.text("settings.provider"),
                     value = uiState.providerOptions.firstOrNull { option -> option.id == uiState.selectedProviderId }?.label.orEmpty(),
@@ -288,10 +282,22 @@ fun SettingsDialog(
                         onValueChange = onApiKeyChanged,
                         label = { Text(strings.text("settings.apiKey")) },
                         visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings-api-key-input"),
                     )
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(
+                            android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            android.net.Uri.parse("package:${context.packageName}"),
+                        ))
+                    }) {
+                        Text(strings.text("reminders.permission.open"))
+                    }
                 }
             }
         },
@@ -332,6 +338,8 @@ private fun EditableSelectionField(
             value = value,
             onValueChange = onValueChange,
             label = { Text(label) },
+            shape = MaterialTheme.shapes.medium,
+            singleLine = true,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
@@ -385,6 +393,8 @@ private fun SelectionField(
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
+            shape = MaterialTheme.shapes.medium,
+            singleLine = true,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()

@@ -1,5 +1,11 @@
 package presentation
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.CircularProgressIndicator
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
@@ -181,7 +186,7 @@ fun ChatSurface(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .imePadding().padding(MarkSpacing.page)
             .testTag("chat-surface"),
     ) {
         if (uiState.transcript.isEmpty()) {
@@ -191,7 +196,7 @@ fun ChatSurface(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(strings.text("chat.empty"), modifier = Modifier.testTag("chat-empty-state"))
+                MarkEmptyState(strings.text("chat.empty"), strings.text("chat.empty.help"), Modifier.testTag("chat-empty-state"))
             }
         } else {
             LazyColumn(
@@ -199,18 +204,18 @@ fun ChatSurface(
                     .weight(1f)
                     .fillMaxWidth()
                     .testTag("chat-transcript"),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
             ) {
                 items(uiState.transcript, key = { entry -> entry.id }) { entry ->
-                    ChatMessageBubble(entry = entry)
+                    ChatMessageBubble(entry = entry, strings = strings)
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(MarkSpacing.medium))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
             verticalAlignment = Alignment.Bottom,
         ) {
             OutlinedTextField(
@@ -221,13 +226,24 @@ fun ChatSurface(
                     .testTag("chat-composer-input"),
                 label = { Text(strings.text("chat.input")) },
                 enabled = !uiState.isSending,
+                maxLines = 5,
+                shape = MaterialTheme.shapes.medium,
             )
             Button(
                 onClick = onSendMessage,
                 enabled = uiState.composerText.trim().isNotBlank() && !uiState.isSending,
-                modifier = Modifier.testTag("chat-send-button"),
+                modifier = Modifier.testTag("chat-send-button").semantics {
+                    if (uiState.isSending) contentDescription = strings.text("chat.sending")
+                },
             ) {
-                Text(strings.text("chat.send"))
+                if (uiState.isSending) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Text(strings.text("chat.send"))
+                }
             }
         }
     }
@@ -240,7 +256,7 @@ fun ChatTitle(
     strings: Strings,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(MarkSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.testTag("chat-title-row"),
     ) {
@@ -250,6 +266,8 @@ fun ChatTitle(
         Text(
             text = title.ifBlank { strings.text("tab.chat") },
             modifier = Modifier.testTag("top-bar-title"),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium,
         )
     }
 }
@@ -266,7 +284,7 @@ fun ReminderChatIcon(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ChatMessageBubble(entry: ChatTranscriptEntryUi) {
+private fun ChatMessageBubble(entry: ChatTranscriptEntryUi, strings: Strings) {
     val bubbleColor = when (entry.role) {
         SpeakerRole.USER -> MaterialTheme.colorScheme.primaryContainer
         SpeakerRole.ASSISTANT -> when (entry.kind) {
@@ -283,9 +301,9 @@ private fun ChatMessageBubble(entry: ChatTranscriptEntryUi) {
     }
     val kindLabel = when (entry.kind) {
         MessageKind.PLAIN_TEXT -> null
-        MessageKind.CONFIRMATION -> "Confirmation"
-        MessageKind.CHOICE_REQUEST -> "Choice"
-        MessageKind.SYSTEM_EVENT -> "System"
+        MessageKind.CONFIRMATION -> strings.text("chat.confirmation")
+        MessageKind.CHOICE_REQUEST -> strings.text("chat.choice")
+        MessageKind.SYSTEM_EVENT -> strings.text("chat.system")
     }
 
     Box(
@@ -296,14 +314,14 @@ private fun ChatMessageBubble(entry: ChatTranscriptEntryUi) {
     ) {
         Surface(
             color = bubbleColor,
-            shape = RoundedCornerShape(8.dp),
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth(0.85f)
                 .testTag("message-kind-${entry.kind.name.lowercase()}-${entry.id}"),
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(MarkSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(MarkSpacing.small),
             ) {
                 if (kindLabel != null) {
                     Text(

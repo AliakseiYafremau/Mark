@@ -4,6 +4,8 @@ Mark — Android-приложение с чатом, общей для всех 
 
 Миграция Compose завершена: единственная launcher Activity — `MainActivity`, тонкий `ComponentActivity`-host с `setContent { MarkApp(...) }`. Shell, Chat, Notes и модальные Settings используют Compose Material 3. Старого View-пути и XML-layouts в исходниках нет; неиспользуемый formatter напоминаний прежнего экрана Notes удалён. Редактор Notes прокручивается, чтобы действия сохранения и удаления оставались доступны на небольших экранах. Результаты проверки миграции записаны в [Compose 05](../.scratch/personal-assistant-memory-compose/issues/05-remove-view-ui-and-verify-compose-migration.md).
 
+[MarkTheme](../src/presentation/MarkDesign.kt) задаёт палитру, типографику и формы для всей оболочки, включая диалог настроек. MarkApp выбирает системную, светлую или тёмную тему и передаёт экранам строки выбранного языка. MarkContent центрирует чат и заметки в области шириной до 720 dp. Оба экрана используют общие компоненты пустого состояния и сообщений о статусе.
+
 В IntelliJ IDEA открой этот файл в Markdown Preview. Для отображения схем нужен Mermaid plugin: Settings → Plugins → Marketplace → Mermaid.
 
 ## Компоненты и зависимости
@@ -13,7 +15,7 @@ Mark — Android-приложение с чатом, общей для всех 
 ```mermaid
 flowchart TB
     subgraph presentation["src/presentation — интерфейс"]
-        UI["MainActivity / MarkApp<br/>Compose-экраны и ShellViewModel"]
+        UI["MainActivity / MarkApp<br/>MarkTheme, Compose-экраны и ShellViewModel"]
         CVM["ChatViewModel"]
         NVM["NotesViewModel"]
         SVM["SettingsViewModel"]

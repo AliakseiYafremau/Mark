@@ -6,18 +6,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Notes
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,8 +29,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,10 +37,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -140,9 +135,7 @@ fun MarkApp(
         }
     }
 
-    MaterialTheme(
-        colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme(),
-    ) {
+    MarkTheme(darkTheme = useDarkTheme) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = uiState.selectedSurface == MainSurface.CHAT && !uiState.isSettingsOpen,
@@ -177,7 +170,7 @@ fun MarkApp(
                     Modifier
                         .fillMaxSize()
                         .blur(18.dp)
-                        .background(Color.Black.copy(alpha = 0.10f))
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.10f))
                 } else {
                     Modifier.fillMaxSize()
                 }
@@ -263,6 +256,7 @@ private fun ShellScaffold(
                     } else {
                         Text(
                             text = strings.text("tab.notes"),
+                            style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.testTag("top-bar-title"),
                         )
                     }
@@ -308,26 +302,28 @@ private fun ShellScaffold(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (uiState.selectedSurface) {
-                MainSurface.CHAT -> ChatSurface(
-                    uiState = chatUiState,
-                    strings = strings,
-                    onComposerTextChange = onComposerTextChange,
-                    onSendMessage = onSendMessage,
-                )
-                MainSurface.NOTES -> NotesSurface(
-                    uiState = notesUiState,
-                    strings = strings,
-                    onCreateNote = onCreateNote,
-                    onSelectNote = onSelectNote,
-                    onTextChange = onNoteTextChange,
-                    onTagsTextChange = onNoteTagsTextChange,
-                    onSave = onSaveNote,
-                    onCancel = onCancelNoteEdit,
-                    onDelete = onDeleteNote,
-                    onDismissDelete = onDismissDeleteNote,
-                    onConfirmDelete = onConfirmDeleteNote,
-                )
+            MarkContent {
+                when (uiState.selectedSurface) {
+                    MainSurface.CHAT -> ChatSurface(
+                        uiState = chatUiState,
+                        strings = strings,
+                        onComposerTextChange = onComposerTextChange,
+                        onSendMessage = onSendMessage,
+                    )
+                    MainSurface.NOTES -> NotesSurface(
+                        uiState = notesUiState,
+                        strings = strings,
+                        onCreateNote = onCreateNote,
+                        onSelectNote = onSelectNote,
+                        onTextChange = onNoteTextChange,
+                        onTagsTextChange = onNoteTagsTextChange,
+                        onSave = onSaveNote,
+                        onCancel = onCancelNoteEdit,
+                        onDelete = onDeleteNote,
+                        onDismissDelete = onDismissDeleteNote,
+                        onConfirmDelete = onConfirmDeleteNote,
+                    )
+                }
             }
         }
     }
@@ -348,15 +344,15 @@ private fun DrawerContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(MarkSpacing.page),
+        verticalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
     ) {
         Text(
             text = strings.text("chat.list"),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
-        TextButton(
+        FilledTonalButton(
             onClick = onNewChat,
             modifier = Modifier.testTag("new-chat-action"),
         ) {
@@ -364,38 +360,15 @@ private fun DrawerContent(
         }
         LazyColumn(modifier = Modifier.weight(1f).testTag("chat-drawer-list")) {
             items(chats, key = { it.id }) { chat ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp)
-                        .testTag("chat-drawer-item-${chat.id}"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = { onChatSelected(chat.id) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (chat.origin == domain.ChatOrigin.REMINDER) {
-                                ReminderChatIcon()
-                            }
-                            Text(
-                                text = chat.title,
-                                fontWeight = if (chat.id == selectedChatId) {
-                                    FontWeight.SemiBold
-                                } else {
-                                    FontWeight.Normal
-                                },
-                            )
-                        }
-                    }
-                }
+                NavigationDrawerItem(
+                    selected = chat.id == selectedChatId,
+                    onClick = { onChatSelected(chat.id) },
+                    modifier = Modifier.padding(vertical = MarkSpacing.tiny).testTag("chat-drawer-item-${chat.id}"),
+                    icon = if (chat.origin == domain.ChatOrigin.REMINDER) { { ReminderChatIcon() } } else null,
+                    label = { Text(chat.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                )
             }
-            if (loadFailed) item { Text(strings.text("chat.loadFailed")) }
+            if (loadFailed) item { MarkStatus(strings.text("chat.loadFailed")) }
             if (hasMore) item {
                 TextButton(onClick = onLoadMore, enabled = !isLoadingMore, modifier = Modifier.testTag("chat-load-more")) {
                     Text(strings.text(if (isLoadingMore) "chat.loading" else "chat.loadMore"))

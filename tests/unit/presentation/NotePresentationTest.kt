@@ -2,6 +2,7 @@ package tests.unit.presentation
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -188,7 +189,7 @@ class NotePresentationTest {
         composeRule.onNodeWithTag("notes-tags-input").assertIsDisplayed()
         composeRule.onNodeWithTag("notes-source-field").assertIsDisplayed()
         composeRule.onNodeWithText("Assistant").assertIsDisplayed()
-        composeRule.onNodeWithTag("notes-delete-action").assertIsDisplayed()
+        composeRule.onNodeWithTag("notes-delete-action").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText("Reminder").assertCountEquals(0)
     }
 

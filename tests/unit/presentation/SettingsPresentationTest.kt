@@ -3,6 +3,7 @@ package tests.unit.presentation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -175,7 +176,7 @@ class SettingsPresentationTest {
         }
 
         composeRule.onNodeWithTag("settings-dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings-provider-selector").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings-provider-selector").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithTag("settings-model-selector").assertCountEquals(0)
         composeRule.onAllNodesWithTag("settings-api-key-input").assertCountEquals(0)
     }
@@ -249,7 +250,7 @@ class SettingsPresentationTest {
             }
         }
 
-        composeRule.onNodeWithTag("settings-model-selector").performTextReplacement("custom/model")
+        composeRule.onNodeWithTag("settings-model-selector").performScrollTo().performTextReplacement("custom/model")
 
         assertEquals("custom/model", selectedModel)
     }
@@ -282,7 +283,7 @@ class SettingsPresentationTest {
             }
         }
 
-        composeRule.onNodeWithTag("settings-provider-selector").performClick()
+        composeRule.onNodeWithTag("settings-provider-selector").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Groq").assertIsDisplayed()
     }

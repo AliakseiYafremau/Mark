@@ -1,5 +1,10 @@
 package presentation
 
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 
@@ -33,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -288,14 +292,14 @@ fun NotesSurface(
             AlertDialog(
                 modifier = Modifier.testTag("notes-delete-dialog"),
                 onDismissRequest = onDismissDelete,
-                title = { Text("Delete note") },
-                text = { Text("This note will be removed from the unified notes list.") },
+                title = { Text(strings.text("notes.delete.title")) },
+                text = { Text(strings.text("notes.delete.description")) },
                 confirmButton = {
                     TextButton(
                         onClick = onConfirmDelete,
                         modifier = Modifier.testTag("confirm-delete-note"),
                     ) {
-                        Text("Delete")
+                        Text(strings.text("notes.delete"))
                     }
                 },
                 dismissButton = {
@@ -303,7 +307,7 @@ fun NotesSurface(
                         onClick = onDismissDelete,
                         modifier = Modifier.testTag("dismiss-delete-note"),
                     ) {
-                        Text("Cancel")
+                        Text(strings.text("common.cancel"))
                     }
                 },
             )
@@ -321,8 +325,8 @@ private fun NotesList(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(MarkSpacing.page),
+        verticalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -343,11 +347,7 @@ private fun NotesList(
         }
 
         uiState.statusMessage?.let { message ->
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.testTag("notes-status-message"),
-            )
+            MarkStatus(message, Modifier.testTag("notes-status-message"))
         }
 
         if (uiState.notes.isEmpty()) {
@@ -357,27 +357,29 @@ private fun NotesList(
                     .testTag("notes-empty-state"),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(strings.text("notes.empty"))
+                MarkEmptyState(strings.text("notes.empty"), strings.text("notes.empty.help"))
             }
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("notes-list"),
             ) {
                 items(uiState.notes, key = { note -> note.id }) { note ->
                     Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSelectNote(note.id) }
                             .testTag("note-item-${note.id}"),
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(MarkSpacing.page),
+                            verticalArrangement = Arrangement.spacedBy(MarkSpacing.small),
                         ) {
-                            Text(text = note.text, style = MaterialTheme.typography.bodyLarge)
+                            Text(text = note.text, style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             if (note.tagsSummary.isNotBlank()) {
                                 Text(
                                     text = note.tagsSummary,
@@ -410,9 +412,9 @@ private fun NotesEditor(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .imePadding().verticalScroll(rememberScrollState())
+            .padding(MarkSpacing.page),
+        verticalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
     ) {
         Text(
             text = if (uiState.editor.isExistingNote) strings.text("notes.edit") else strings.text("notes.new"),
@@ -421,17 +423,15 @@ private fun NotesEditor(
         )
 
         uiState.statusMessage?.let { message ->
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.testTag("notes-status-message"),
-            )
+            MarkStatus(message, Modifier.testTag("notes-status-message"))
         }
 
         OutlinedTextField(
             value = uiState.editor.text,
             onValueChange = onTextChange,
             label = { Text(strings.text("notes.text")) },
+            minLines = 4,
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("notes-text-input"),
@@ -441,31 +441,33 @@ private fun NotesEditor(
             value = uiState.editor.tagsText,
             onValueChange = onTagsTextChange,
             label = { Text(strings.text("notes.tags")) },
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("notes-tags-input"),
         )
 
         Surface(
-            tonalElevation = 1.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("notes-source-field"),
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(modifier = Modifier.padding(MarkSpacing.medium)) {
                 Text(
                     text = strings.text("notes.source"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(MarkSpacing.tiny))
                 Text(text = uiState.editor.sourceLabel)
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(MarkSpacing.medium),
         ) {
             Button(
                 onClick = onSave,
@@ -489,6 +491,7 @@ private fun NotesEditor(
         if (uiState.editor.isExistingNote) {
             TextButton(
                 onClick = onDelete,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("notes-delete-action"),
             ) {
                 Icon(Icons.Default.Delete, contentDescription = null)
